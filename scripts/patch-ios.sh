@@ -33,16 +33,10 @@ set_str NSLocationAlwaysAndWhenInUseUsageDescription \
   "RouteFast volgt je locatie ook met het scherm uit, zodat de navigatie tijdens je ronde door blijft lopen."
 set_str NSLocationAlwaysUsageDescription \
   "RouteFast volgt je locatie ook met het scherm uit, zodat de navigatie tijdens je ronde door blijft lopen."
-set_str NSCameraUsageDescription \
-  "RouteFast gebruikt de camera alleen als je zelf een foto bij een stop wil opslaan."
-set_str NSPhotoLibraryAddUsageDescription \
-  "RouteFast slaat alleen foto's op die je zelf bij een stop maakt."
-
 # --- achtergrond-GPS -------------------------------------------------------
 $PB -c "Delete :UIBackgroundModes" "$PLIST" >/dev/null 2>&1 || true
 $PB -c "Add :UIBackgroundModes array" "$PLIST"
 $PB -c "Add :UIBackgroundModes:0 string location" "$PLIST"
-$PB -c "Add :UIBackgroundModes:1 string fetch" "$PLIST"
 
 # --- schermstand + statusbalk ---------------------------------------------
 $PB -c "Delete :UIViewControllerBasedStatusBarAppearance" "$PLIST" >/dev/null 2>&1 || true
@@ -75,4 +69,4 @@ else:
 PY
 fi
 
-echo "iOS-project gepatcht — app-versie 1.$BUILD_NR.0 (bundle $BUNDLE_VERSION)"
+echo "iOS-project gepatcht naar app-versie 1.$BUILD_NR.0, bundle $BUNDLE_VERSION"

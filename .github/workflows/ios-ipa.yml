@@ -56,10 +56,10 @@ jobs:
           npx @capacitor/assets generate \
             --ios \
             --assetPath assets \
-            --iconBackgroundColor '#0d2a4a' \
-            --iconBackgroundColorDark '#0d2a4a' \
-            --splashBackgroundColor '#0d2a4a' \
-            --splashBackgroundColorDark '#0d2a4a'
+            --iconBackgroundColor '#ffcc00' \
+            --iconBackgroundColorDark '#ffcc00' \
+            --splashBackgroundColor '#1a1917' \
+            --splashBackgroundColorDark '#1a1917'
 
       - name: Web-assets syncen
         run: npx cap sync ios
@@ -138,16 +138,15 @@ jobs:
           tag_name: latest
           name: RouteFast build ${{ steps.build.outputs.nr }}
           body: |
-            **RouteFast Planner — iOS build ${{ steps.build.outputs.nr }}**
+            RouteFast Planner, iOS build ${{ steps.build.outputs.nr }}.
 
-            Vaste downloadlink (altijd de nieuwste):
+            Vaste downloadlink, wijst altijd naar de nieuwste build:
             `https://github.com/${{ github.repository }}/releases/latest/download/RouteFast.ipa`
 
-            Deze IPA is **unsigned**. Upload hem bij Signulous, die signt hem met jouw
-            certificaat en geeft je een install-link voor je iPhone.
+            Deze IPA is unsigned. Upload hem bij Signulous, die signt hem met jouw
+            certificaat en geeft je een installatielink voor je iPhone.
 
-            - App-versie: 1.${{ steps.build.outputs.nr }}.0 (bundle ${{ github.run_number }})
-            - Commit: ${{ github.sha }}
+            App-versie 1.${{ steps.build.outputs.nr }}.0, bundle ${{ github.run_number }}, commit ${{ github.sha }}.
           files: RouteFast.ipa
           prerelease: false
           make_latest: true

@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<!-- Build 52: in- en uitzoomen liep op ~4fps zodra er een echte rit geladen was. Elke stop is een DOM-marker en met huisnummerlabels erbij staan er bij 105 stops ruim 200 losse elementen op de kaart; MapLibre schrijft daar op élk frame van een pinch een transform naar, en het compositen daarvan kost meer dan de kaart zelf tekenen. Tijdens een pinch worden die markers nu uit de renderboom gehaald (display:none via .map-pinch) en na zoomend meteen teruggezet. De GPS-pijl blijft staan. Alleen échte gebruikersgebaren tellen, camera- en autozoom-animaties laten de markers gewoon staan (24-10-2026) -->
-<!-- Build 51: DHL's nieuwe laadlijst zet de ritkop op élke pagina in plaats van alleen op de eerste pagina van een rit. De parser maakte bij elke kop een nieuwe rit aan, dus werd er één rit per PAGINA aangemaakt: de 17 ritten van 21-10 kwamen als 50 losse ritten in de lijst, rit 101 vier keer met elk een kwart van de stops. Nu worden pagina's met dezelfde rit + datum samengevoegd tot één rit, en is de rolcontainercode in de Bezorger-regel optioneel (die staat alleen op de eerste pagina). Getest met de echte laadlijsten: nieuw formaat 50 pagina's -> 17 ritten met alle 1152 pakketten, oud formaat onveranderd 15 ritten / 1159 pakketten (22-10-2026) -->
-<!-- Build 50: opruim- en controleronde na een volledige analyse. (1) Dode GPS-kalibratiecode verwijderd: de functies verwezen naar HTML die niet meer bestaat en werden nergens aangeroepen; de bijbehorende CSS en de nutteloze gpsOffset-instelling zijn ook weg. (2) De stoplijst werd bij ELKE afgevinkte stop volledig opnieuw opgebouwd (105 DOM-rijen met iconen en sleep-handlers), ook met het paneel dicht — gebeurt nu alleen nog als je de lijst open hebt staan. (3) Sluitknop van panelen kan niet meer platgedrukt worden door een lange titel (zelfde fix als bij de schakelaars in build 48). (4) DHL herhaalt soms het huisnummer in de toevoeging-kolom, wat "19 19" op het scherm gaf en een zinloze eerste zoekopdracht bij PDOK; die dubbele toevoeging wordt nu genegeerd (14 van de 1885 pakketten in de voorbeeldlijsten) (05-08-2026) -->
+<!-- Build 53: hele interface opnieuw opgezet. Rustige neutrale vlakken met DHL rood als enige
+     accent en geel alleen voor de stop waar je nu staat, navigatiebalk als donker instrument,
+     cijfers in mono met vaste breedte, alle maten op een raster van 4 px. Versierselen eruit:
+     feitje van de dag, barcode-streep, confetti-eindscherm, kloppende kaartmarker. -->
 <html lang="nl">
 <head>
 <meta charset="UTF-8">
@@ -9,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="RouteFast">
-<meta name="theme-color" content="#0d2a4a">
+<meta name="theme-color" content="#1a1917">
 <title>RouteFast Planner</title>
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
@@ -17,333 +18,373 @@
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
+/* ---------------------------------------------------------------
+   Ontwerp: cabine van een bezorgbus. Rustige neutrale vlakken, één
+   accent (DHL rood) voor de primaire actie, DHL geel alleen voor de
+   stop waar je NU staat. Cijfers in mono, want die lees je in één
+   oogopslag van een scherm in een houder. Alle maten staan op een
+   raster van 4 px.
+   --------------------------------------------------------------- */
 :root{
-  /* DHL kleuren — rood is de hoofdkleur (heet --blue om legacy redenen), geel is accent */
-  --blue:#d40511; --blue-dark:#b00310; --accent:#ffcc00; --accent-dark:#e0ac00;
-  --green:#1e9e4a; --red:#c2261c; --grey:#948b7e; --dark:#1c2733;
-  /* Warme, ingetogen basis (geïnspireerd op nomadigital.vercel.app) i.p.v. het
-     koele grijsblauw van eerst — DHL rood/geel blijven de enige felle kleuren */
-  --gold:#c9a96e; --gold-dark:#a98950;
-  --bg:#f7f3ec; --card:#fffdfa; --text:#211c17; --text-soft:#756a5c; --border:#e9e0d2;
-  --radius:10px; --radius-lg:14px; --radius-sm:7px;
-  --shadow-sm:0 1px 2px rgba(33,22,10,.05),0 2px 6px rgba(33,22,10,.05);
-  --shadow-md:0 6px 18px rgba(33,22,10,.10);
-  --shadow-lg:0 12px 30px rgba(33,22,10,.16);
-  --font:-apple-system,'SF Pro',Segoe UI,Roboto,system-ui,sans-serif;
-  /* "Verzendlabel"-stijl: harde platte lijnen i.p.v. zachte kaartjes, een
-     getikte mono-font voor alles wat op een pakketlabel zou staan (nummers,
-     tijden, afstanden), vetgedrukte tracked capitals voor koppen — voelt
-     als een manifest/pakbon, niet als een generieke app-template. */
-  --font-mono:ui-monospace,'SF Mono','Roboto Mono','Courier New',monospace;
-  --ink:#211c17;
+  /* Neutrale ramp, nauwelijks warm getint. Vlakken blijven rustig,
+     de kleur zit in de inhoud. */
+  --bg:#f5f4f2; --surface:#ffffff; --surface-2:#edebe8; --surface-3:#e3e0dc;
+  --line:rgba(26,25,23,.13); --line-strong:rgba(26,25,23,.22);
+  --text:#1a1917; --text-2:#5d5952; --text-3:#6f6a63;
+  /* Signaalkleuren. Rood = merk en primaire actie, geel = hier sta je nu. */
+  --brand:#d40511; --brand-dark:#ab040e; --brand-ink:#b3040f;
+  --accent:#ffcc00; --accent-dark:#e0ac00;
+  --green:#1d7a45; --green-ink:#1d7a45; --red:#c0291f;
+  --ink:#1a1917;
+  /* Donker paneel: de navigatiebalk en alles wat op de kaart ligt. */
+  --panel:#1a1917; --panel-2:#2a2825; --on-panel:#f6f4f0; --on-panel-2:#aca69c;
+  --r-control:10px; --r-card:14px; --r-sheet:18px; --r-chip:8px;
+  --shadow-1:0 1px 2px rgba(26,25,23,.07);
+  --shadow-2:0 2px 6px rgba(26,25,23,.08),0 8px 24px rgba(26,25,23,.08);
+  --shadow-3:0 -2px 8px rgba(26,25,23,.06),0 -16px 40px rgba(26,25,23,.14);
+  --font:-apple-system,'SF Pro Text',Segoe UI,Roboto,system-ui,sans-serif;
+  --font-mono:ui-monospace,'SF Mono','Roboto Mono','DejaVu Sans Mono',monospace;
+  --ease:cubic-bezier(.2,0,0,1);
+  --t-fast:120ms; --t-enter:220ms;
 }
-/* Kleine uppercase, getrackte "eyebrow"-labeltjes — het premium accent-detail
-   van de referentiestijl, in de gedempte goudtint zodat DHL rood/geel het
-   enige echte signaalkleur blijven. */
-.eyebrow{font-size:11px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:var(--gold-dark);}
-body.dark .eyebrow{color:var(--gold);}
-/* Barcode-streepje: puur decoratief, verwijst naar het pakketlabel-thema */
-.barcode{height:20px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 5px,var(--ink) 5px 6px,transparent 6px 11px,var(--ink) 11px 14px,transparent 14px 17px,var(--ink) 17px 19px,transparent 19px 25px);opacity:.5;}
-body.dark .barcode{filter:invert(1);opacity:.35;}
-/* Dark mode */
-body.dark{--bg:#171310;--card:#211b16;--text:#f1ece3;--text-soft:#a89d8d;--border:#352c22;}
-body.dark header.bar{background:linear-gradient(180deg,#9c0009,#7e0007);}
-body.dark .ride-item,body.dark .card{background:var(--card);color:var(--text);}
-body.dark #rideSearch{background:var(--card);color:var(--text);border-color:var(--border);}
-body.dark .panel .sheet,body.dark #arrivePop,body.dark #notesPop{background:var(--card);color:var(--text);}
-body.dark .stop-row,body.dark .sheet h2,body.dark .setrow{border-color:var(--border);}
-body.dark .stop-row.current{background:#242b1a;}
-body.dark input.txt,body.dark #addNote,body.dark #addPC,body.dark #addNR,body.dark #depotAddr{background:#14100c;color:var(--text);border-color:var(--border);}
-body.dark #arrivePop .apPkg{background:#14100c;}
-*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-html,body{margin:0;padding:0;height:100%;font-family:var(--font);background:var(--bg);color:var(--text);overscroll-behavior:none;-webkit-font-smoothing:antialiased;letter-spacing:-.01em;}
-body{height:100dvh;overflow:hidden;} /* geen dode witte balk onder de knoppen op iOS */
+body.dark{
+  --bg:#131312; --surface:#1c1c1a; --surface-2:#262523; --surface-3:#302e2b;
+  --line:rgba(255,255,255,.12); --line-strong:rgba(255,255,255,.2);
+  --text:#f2f0ec; --text-2:#a5a099; --text-3:#938e85;
+  --brand:#e01a24; --brand-ink:#ff8078;
+  --green:#3f9e67; --green-ink:#5cb783; --red:#e4675c;
+  --ink:#f2f0ec;
+  --panel:#0e0e0d; --panel-2:#211f1d;
+  --shadow-1:none; --shadow-2:none; --shadow-3:0 -16px 40px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;font-family:var(--font);font-size:16px;background:var(--bg);color:var(--text);overscroll-behavior:none;-webkit-font-smoothing:antialiased;}
+body{height:100dvh;overflow:hidden;}
+/* Cijfers altijd even breed, zodat een aftellende afstand niet staat te trillen */
+.num,.eta,.dist,.rno,.rmeta,.pv,.v,#spdGraphReadout,.stat-v{font-variant-numeric:tabular-nums;}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px;}
 .screen{display:none;height:100dvh;flex-direction:column;}
 .screen.active{display:flex;}
-header.bar{background:linear-gradient(180deg,#e10613,#c30410);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 18px 14px;font-size:18px;font-weight:800;display:flex;align-items:center;gap:11px;flex:0 0 auto;border-bottom:3px solid var(--accent);box-shadow:0 2px 10px rgba(16,20,26,.12);letter-spacing:1.2px;text-transform:uppercase;}
-header.bar .sub{font-size:12px;font-weight:600;opacity:.85;display:block;letter-spacing:.4px;text-transform:none;}
-.btn{border:2px solid var(--ink);border-radius:var(--radius-sm);font-size:18px;font-weight:800;padding:15px 20px;cursor:pointer;color:#fff;background:var(--blue);width:100%;box-shadow:3px 3px 0 var(--ink);transition:transform .08s ease,box-shadow .08s ease;display:inline-flex;align-items:center;justify-content:center;gap:9px;letter-spacing:.3px;text-transform:uppercase;}
-.btn:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink);}
-.btn.orange{background:var(--accent);color:#1a1d23;}
+
+/* ---- kop ---- */
+/* De kop is op elk scherm hetzelfde donkere paneel als de navigatiebalk.
+   Dat houdt de app één geheel, en de statusbalk van iOS staat zo altijd op
+   een donkere ondergrond, dus witte tijd en batterij kloppen overal. */
+header.bar{background:var(--panel);color:var(--on-panel);padding:calc(env(safe-area-inset-top) + 14px) 16px 14px;font-size:17px;font-weight:600;display:flex;align-items:center;gap:12px;flex:0 0 auto;}
+header.bar .sub{font-size:13px;font-weight:400;color:var(--on-panel-2);display:block;}
+header.bar img.logo{width:28px;height:28px;border-radius:6px;flex:0 0 auto;}
+
+/* ---- knoppen ---- */
+.btn{border:1px solid transparent;border-radius:var(--r-control);font-size:16px;font-weight:500;padding:14px 20px;cursor:pointer;color:#fff;background:var(--brand);width:100%;transition:background var(--t-fast) var(--ease),transform var(--t-fast) var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:8px;}
+.btn:active{transform:scale(.985);background:var(--brand-dark);}
+.btn.orange{background:var(--accent);color:#1a1917;}
+.btn.orange:active{background:var(--accent-dark);}
 .btn.green{background:var(--green);}
 .btn.red{background:var(--red);}
-.btn.grey{background:var(--card);color:var(--text);box-shadow:3px 3px 0 var(--border);border-color:var(--border);}
-.btn.grey:active{box-shadow:0 0 0 var(--border);}
-body.dark .btn.grey{background:#222c42;color:var(--text);}
-.btn.small{font-size:15px;padding:10px 16px;width:auto;box-shadow:2px 2px 0 var(--ink);}
-.btn .lic{width:21px;height:21px;flex:0 0 auto;}
-.content{flex:1;overflow-y:auto;padding:18px;width:100%;max-width:480px;margin:0 auto;}
-.card{background:var(--card);border:1.5px solid var(--ink);border-radius:var(--radius);padding:18px;margin-bottom:13px;box-shadow:3px 3px 0 var(--border);}
-/* upload */
-#drop{border:2.5px dashed var(--ink);border-radius:var(--radius-lg);padding:54px 22px;text-align:center;font-size:19px;font-weight:700;color:var(--blue);background:linear-gradient(180deg,#fffdf3,#fff8e4);transition:border-color .15s,background .15s;}
-#drop:active{border-color:var(--blue);background:#fff6df;}
-#drop b{font-size:42px;display:block;margin-bottom:8px;}
-#drop small{font-weight:500;}
-/* Feitje-van-de-dag: een "afscheurbonnetje" alsof het van een pakketlabel
-   komt — wisselt dagelijks, puur decoratief, geen netwerk nodig (werkt dus
-   ook offline gewoon meteen). */
-#factTicket{background:var(--card);border:1.5px solid var(--ink);border-radius:8px;padding:14px 16px 16px;margin:16px 2px 4px;transform:rotate(-1deg);box-shadow:3px 3px 0 var(--border);position:relative;}
-#factTicket::before,#factTicket::after{content:'';position:absolute;top:50%;width:16px;height:16px;background:var(--bg);border:1.5px solid var(--ink);border-radius:50%;margin-top:-8px;}
-#factTicket::before{left:-9px;}
-#factTicket::after{right:-9px;}
-#factTicket .ftLabel{font-size:10px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:var(--blue);display:flex;align-items:center;gap:6px;margin-bottom:6px;}
-#factTicket .ftLabel .lic{width:14px;height:14px;}
-#factTicket .ftText{font-size:14.5px;line-height:1.45;font-weight:600;}
-#factTicket .ftEdge{border-top:1.5px dashed var(--border);margin-top:10px;padding-top:8px;font-size:10.5px;font-family:var(--font-mono);color:var(--text-soft);letter-spacing:.5px;display:flex;justify-content:space-between;}
-/* ritlijst */
-#rideSearch{width:100%;font-size:18px;padding:14px 16px;border-radius:var(--radius-sm);border:1.5px solid var(--ink);background:var(--card);color:var(--text);margin-bottom:14px;font-family:var(--font-mono);}
-#rideSearch:focus{outline:none;border-color:var(--blue);}
-.ride-item{display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1.5px solid var(--ink);border-radius:var(--radius);padding:16px 18px;margin-bottom:11px;box-shadow:3px 3px 0 var(--border);cursor:pointer;border-left:8px solid var(--blue);transition:transform .08s ease,box-shadow .08s ease;}
-.ride-item:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--border);}
-.ride-item .rno{font-size:23px;font-weight:800;color:var(--blue);font-family:var(--font-mono);letter-spacing:-.02em;}
-.ride-item .rname{font-size:17px;font-weight:600;}
-.ride-item .rmeta{font-size:13px;color:var(--text-soft);margin-top:2px;font-family:var(--font-mono);}
-.ride-item .arrow{color:var(--grey);display:flex;align-items:center;}
-.ride-item .arrow .lic{width:24px;height:24px;}
-/* loading */
-#loadbarWrap{background:var(--border);border-radius:99px;height:14px;overflow:hidden;margin-top:16px;}
-#loadbar{background:linear-gradient(90deg,var(--accent),var(--accent-dark));height:100%;width:0%;transition:width .25s ease;border-radius:99px;}
-#loadmsg{font-size:16px;margin-top:12px;color:var(--text-soft);font-weight:500;}
-/* rit-overzicht (voor het starten) */
-#scr-preview .content{display:flex;flex-direction:column;padding-bottom:calc(env(safe-area-inset-bottom) + 18px);}
-#previewMap{height:36vh;min-height:220px;border:1.5px solid var(--ink);border-radius:var(--radius);box-shadow:3px 3px 0 var(--border);margin-bottom:14px;overflow:hidden;position:relative;}
-#previewStats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}
-.pstat{background:var(--card);border:1.5px solid var(--ink);border-radius:var(--radius-sm);padding:13px 6px;text-align:center;box-shadow:2px 2px 0 var(--border);}
-.pstat .pv{font-size:22px;font-weight:900;font-family:var(--font-mono);line-height:1;color:var(--text);letter-spacing:-.02em;}
-.pstat .pl{font-size:10px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--text-soft);margin-top:6px;}
-#previewSpacer{flex:1;min-height:10px;}
-/* nav screen */
+.btn.grey{background:var(--surface-2);color:var(--text);border-color:var(--line);}
+.btn.grey:active{background:var(--surface-3);}
+.btn.small{font-size:14px;padding:9px 14px;width:auto;}
+.btn .lic{width:18px;height:18px;flex:0 0 auto;}
+.content{flex:1;overflow-y:auto;padding:16px;width:100%;max-width:480px;margin:0 auto;}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:16px;margin-bottom:12px;box-shadow:var(--shadow-1);}
+
+/* ---- laadlijst openen ---- */
+#scr-upload .content{display:flex;flex-direction:column;justify-content:center;}
+#drop{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:240px;border:1px dashed var(--line-strong);border-radius:var(--r-card);padding:48px 24px;text-align:center;font-size:17px;font-weight:500;color:var(--text);background:var(--surface);transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease);}
+#resumeCard{flex:0 0 auto;margin:12px 0 0;}
+#drop:active{border-color:var(--brand);background:var(--surface-2);}
+#drop small{display:block;font-weight:400;font-size:14px;color:var(--text-2);margin-top:4px;}
+#dropArt svg{width:56px;height:56px;display:block;margin:0 auto 12px;}
+#drop .lic{width:28px;height:28px;stroke:var(--text-3);margin:0 auto 8px;display:block;}
+
+/* ---- ritlijst ---- */
+#rideSearch{width:100%;font-size:16px;padding:12px 14px;border-radius:var(--r-control);border:1px solid var(--line);background:var(--surface);color:var(--text);margin-bottom:12px;font-family:var(--font);}
+#rideSearch:focus{outline:none;border-color:var(--brand);}
+.ride-item{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;margin-bottom:8px;cursor:pointer;box-shadow:var(--shadow-1);transition:background var(--t-fast) var(--ease);}
+.ride-item:active{background:var(--surface-2);}
+.ride-item .rno{flex:0 0 auto;min-width:52px;font-size:20px;font-weight:500;font-family:var(--font-mono);color:var(--text);}
+.ride-item .rname{font-size:15px;font-weight:500;}
+.ride-item .rmeta{font-size:13px;color:var(--text-2);margin-top:2px;}
+.ride-item .arrow{color:var(--text-3);display:flex;align-items:center;}
+.ride-item .arrow .lic{width:20px;height:20px;}
+
+/* ---- laden ---- */
+#loadbarWrap{background:var(--surface-2);border-radius:2px;height:4px;overflow:hidden;margin-top:16px;}
+#loadbar{background:var(--brand);height:100%;width:0%;transition:width var(--t-enter) var(--ease);}
+#loadmsg{font-size:14px;margin-top:12px;color:var(--text-2);font-family:var(--font-mono);}
+
+/* ---- rit-overzicht ---- */
+#scr-preview .content{display:flex;flex-direction:column;padding-bottom:calc(env(safe-area-inset-bottom) + 16px);}
+#previewMap{flex:1;min-height:180px;border:1px solid var(--line);border-radius:var(--r-card);margin-bottom:16px;overflow:hidden;position:relative;box-shadow:var(--shadow-1);}
+/* Eén cijfer leidt (de rit), de rest is kleine regelinfo eronder. */
+#previewStats{flex:0 0 auto;margin-bottom:16px;}
+.pLead{display:flex;align-items:baseline;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line);}
+.pLead .pv{font-size:40px;font-weight:500;font-family:var(--font-mono);line-height:1;letter-spacing:-.01em;}
+.pLead .pu{font-size:15px;color:var(--text-2);}
+.pLead .psep{flex:1;}
+.pLead .pt{font-size:15px;color:var(--text-2);}
+.pGrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;padding-top:12px;}
+.pRow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4px 0;font-size:14px;}
+.pRow .pl{color:var(--text-2);}
+.pRow .pv{font-family:var(--font-mono);font-weight:500;}
+
+/* ---- navigatiescherm ---- */
 #scr-nav{position:relative;}
 #map{flex:1;min-height:120px;z-index:1;}
-#navTop{position:absolute;top:0;left:0;right:0;z-index:500;background:linear-gradient(180deg,rgba(212,5,17,.98),rgba(190,4,15,.97));color:#fff;padding:calc(env(safe-area-inset-top) + 6px) 14px 9px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.22);border-bottom:2px solid var(--accent);}
-#navTop .meta{font-size:13px;opacity:.85;}
+/* De bovenbalk is het instrument: donker paneel, straat wit, afstand geel.
+   Dat leest in fel zonlicht en 's nachts, en geeft geen rode gloed op de ruit. */
+#navTop{position:absolute;top:0;left:0;right:0;z-index:500;background:var(--panel);color:var(--on-panel);padding:calc(env(safe-area-inset-top) + 10px) 16px 12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;cursor:pointer;}
 #navTop:not(.expanded) .meta{display:none !important;}
 #navTop:not(.expanded) #nextRow{display:none !important;}
-#nextRow{flex-basis:100%;font-size:14px;font-weight:600;background:rgba(0,0,0,.25);border-radius:8px;padding:5px 9px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #navTop .dest{flex:1;min-width:0;}
-#navTop .street{font-size:22px;font-weight:800;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;letter-spacing:.3px;}
-#navTop .meta{font-size:15px;opacity:.85;}
-#navTop .dist{font-size:26px;font-weight:800;color:var(--accent);text-align:right;white-space:nowrap;font-family:var(--font-mono);}
-#navTop .dist small{display:block;font-size:13px;color:#fff;opacity:.8;font-weight:400;}
-#navBottom{flex:0 0 auto;background:var(--card);padding:6px 10px calc(env(safe-area-inset-bottom) + 2px);display:flex;gap:8px;z-index:500;box-shadow:0 -3px 14px rgba(0,0,0,.10);border-top:1px solid var(--border);}
-#navBottom .btn{flex-direction:column;gap:2px;font-size:13px;font-weight:800;padding:7px 4px;line-height:1.1;border-radius:13px;box-shadow:none;}
-#navBottom .btn .ic{display:block;font-size:22px;}
-#navBottom .btn .ic .lic{width:22px;height:22px;}
-.fab{position:absolute;z-index:500;background:var(--card);color:var(--text);border:none;border-radius:50%;width:54px;height:54px;font-size:24px;box-shadow:var(--shadow-md);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .08s ease;}
-.fab:active{transform:scale(.92);}
-.fab .lic{width:25px;height:25px;}
-#fabCenter{right:12px;bottom:calc(env(safe-area-inset-bottom) + 122px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;}
-#fabCenter .fci{font-size:22px;line-height:1;}
-#fabCenter .fcl{font-size:8px;font-weight:900;letter-spacing:.4px;color:#d40511;}
-#fabCenter.mode-north .fcl{color:#1565d8;}
-#fabCenter.mode-free .fcl{color:#888;}
-#fabZoomIn{right:12px;bottom:calc(env(safe-area-inset-bottom) + 252px);}
-#fabZoomOut{right:12px;bottom:calc(env(safe-area-inset-bottom) + 187px);}
-/* panels */
-.panel{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:900;display:none;}
-.panel.open{display:flex;flex-direction:column;justify-content:flex-end;}
-.panel.open{animation:fadeIn .18s ease;}
-@keyframes fadeIn{from{background:rgba(0,0,0,0);}to{background:rgba(0,0,0,.45);}}
-.panel .sheet{position:relative;background:var(--card);border-radius:var(--radius-lg) var(--radius-lg) 0 0;border-top:2px solid var(--ink);max-height:88%;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -8px 26px rgba(33,22,10,.22);animation:slideUp .24s cubic-bezier(.22,.61,.36,1);}
-@keyframes slideUp{from{transform:translateY(100%);}to{transform:translateY(0);}}
-/* Zacht sluiten: paneel glijdt omlaag en de achtergrond vervaagt */
-.panel.closing{animation:fadeOut .19s ease forwards;}
-.panel.closing .sheet{animation:slideDown .19s cubic-bezier(.55,.06,.68,.19) forwards;}
-@keyframes fadeOut{to{background:rgba(0,0,0,0);}}
-@keyframes slideDown{to{transform:translateY(100%);}}
-/* Popups verschijnen met een zachte pop i.p.v. hard aan/uit */
-#arrivePop,#notesPop{animation:popIn .22s cubic-bezier(.34,1.56,.64,1);}
-@keyframes popIn{from{opacity:0;transform:translate(-50%,-50%) scale(.86);}to{opacity:1;transform:translate(-50%,-50%) scale(1);}}
-.panel .sheet::before{content:'';width:42px;height:5px;border-radius:99px;background:var(--border);position:absolute;top:9px;left:50%;transform:translateX(-50%);}
-.sheet h2{margin:0;padding:22px 18px 14px;font-size:17px;font-weight:800;border-bottom:1.5px solid var(--ink);display:flex;justify-content:space-between;align-items:center;letter-spacing:1px;text-transform:uppercase;}
-/* flex:0 0 34px — zelfde reden als bij .setrow .switch: zonder dat kan een
-   lange paneeltitel de sluitknop platdrukken. */
-.sheet h2 .x{flex:0 0 34px;background:var(--bg);border:none;cursor:pointer;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text-soft);padding:0;}
-.sheet h2 > span:first-child{min-width:0;}
-.sheet h2 .x .lic{width:20px;height:20px;}
-.sheet .body{overflow-y:auto;padding:12px 16px;}
-.stop-row{display:flex;align-items:center;gap:10px;padding:11px 8px;border-bottom:1px solid #eef1f5;cursor:pointer;}
-.stop-row .num{flex:0 0 38px;height:38px;border-radius:50%;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;font-family:var(--font-mono);border:1.5px solid var(--ink);}
-.stop-row.done .num{background:var(--green);}
-.stop-row.skipped .num{background:var(--grey);}
-.stop-row.current .num{background:var(--accent);color:#10141a;}
-.stop-row.current{background:#fff8e1;border-radius:10px;}
-.stop-row .info{flex:1;min-width:0;}
-.stop-row .a1{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.stop-row.done .a1, .stop-row.skipped .a1{text-decoration:line-through;color:#7c8590;}
-.stop-row .a2{font-size:13px;color:var(--text-soft);}
-.stop-row .eta{font-size:15px;font-weight:700;color:var(--blue);white-space:nowrap;font-family:var(--font-mono);}
-.menu-btns{display:flex;flex-direction:column;gap:10px;padding:6px 16px 16px;}
-.setrow{display:flex;justify-content:space-between;align-items:center;padding:15px 4px;border-bottom:1px solid var(--border);font-size:17px;}
-.setrow:last-child{border-bottom:none;}
-.setrow input[type=range]{width:46%;}
-/* De schakelaar mag NOOIT meekrimpen met de tekst ernaast: bij een langer
-   label (zoals de .1/.2-regel met uitleg) werd hij anders platgedrukt tot een
-   klein rondje. flex:0 0 58px houdt hem altijd op ware grootte. */
-.setrow .switch{flex:0 0 58px;width:58px;height:34px;border-radius:17px;background:#c8d0da;position:relative;cursor:pointer;border:1.5px solid var(--ink);}
-.setrow .switch.on{background:var(--green);}
-/* Knop precies gecentreerd. Door border-box is de binnenmaat 58-3=55 bij
-   34-3=31 px; met een knop van 25 px en 3 px speling rondom staat hij zowel
-   verticaal als horizontaal netjes in het midden (was 28 px met top/left 3,
-   waardoor hij onderaan en in de aan-stand tegen de rand aan liep). */
-.setrow .switch::after{content:'';position:absolute;top:3px;left:3px;width:25px;height:25px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s;}
-.setrow .switch.on::after{left:27px;}
-/* Label mag krimpen/afbreken, de schakelaar niet */
-.setrow > span{min-width:0;padding-right:12px;}
-.badge{display:inline-block;background:var(--green);color:#fff;border-radius:8px;font-size:13px;padding:3px 8px;font-weight:700;}
-.badge.orange{background:var(--accent);color:#10141a;}
-input.txt,select.txt{width:100%;font-size:18px;padding:14px;border-radius:var(--radius-sm);border:1.5px solid var(--border);background:var(--card);color:var(--text);margin-bottom:10px;}
-input.txt:focus,select.txt:focus{outline:none;border-color:var(--blue);}
-/* markers */
-.mk{display:flex;align-items:center;justify-content:center;border-radius:50%;color:#fff;font-weight:800;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);font-size:13px;}
-.mk.pending{background:var(--dark);}
-.mk.done{background:var(--green);}
-.mk.skipped{background:var(--grey);}
-.mk.current{background:var(--accent);color:#10141a;animation:pulse 1.2s infinite;font-size:16px;}
-@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,204,0,.7);}70%{box-shadow:0 0 0 16px rgba(255,204,0,0);}100%{box-shadow:0 0 0 0 rgba(255,204,0,0);}}
-.mk-gps{width:38px;height:38px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 4px rgba(21,101,216,.6));}
-/* Eigen attributie-knopje: staat standaard dicht, geen auto-animatie bij laden */
-.rf-attrib{position:relative;margin:0 6px 6px 0;}
-.rf-attrib-btn{width:20px;height:20px;border-radius:50%;border:none;background:rgba(255,255,255,.75);color:#333;font:italic 700 13px/20px Georgia,serif;text-align:center;cursor:pointer;padding:0;}
-.rf-attrib-panel{display:none;position:absolute;right:0;bottom:26px;background:#fff;color:#333;font-size:11px;line-height:1.4;white-space:nowrap;padding:5px 9px;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.3);}
-.rf-attrib-panel a{color:#1565d8;}
-.rf-attrib.open .rf-attrib-panel{display:block;}
-.hnr-label{background:transparent;border:none;box-shadow:none;font-size:11px;font-weight:700;color:#333;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;}
-/* Tijdens een pinch verbergen we de DOM-markers. MapLibre schrijft op élk
-   frame een transform naar elke marker; bij een rit van 100+ stops staan er
-   met de huisnummerlabels erbij ruim 200 losse elementen op de kaart, en het
-   compositen daarvan kost meer dan de kaart zelf tekenen. display:none haalt
-   ze uit de renderboom, dus zoomen blijft vloeiend. De GPS-pijl blijft staan,
-   die is er maar één. Na zoomend komen ze meteen terug. */
-.map-pinch .maplibregl-marker:not(.mk-gps){display:none!important}
-.mk.ooo{border:3px solid var(--red);}
-.mk.steeg{border:3px solid var(--green);}
-/* Multi-pakket: DHL geel i.p.v. paars */
-.mk.multi{background:repeating-linear-gradient(135deg,var(--red) 0,var(--red) 6px,var(--accent) 6px,var(--accent) 12px);}
-.stop-row.multi .num{background:repeating-linear-gradient(135deg,var(--red) 0,var(--red) 5px,var(--accent) 5px,var(--accent) 10px);color:#fff;}
-#pkgWarn{position:absolute;left:0;right:0;z-index:520;background:#10141a;color:var(--accent);font-size:17px;font-weight:800;padding:10px 14px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.3);}
-#arrivePop{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);z-index:850;background:#fff;border-radius:22px;box-shadow:0 6px 30px rgba(0,0,0,.45);padding:18px 26px;text-align:center;min-width:230px;border:4px solid var(--green);}
-#arrivePop.warn{border-color:var(--red);}
-#arrivePop .apNum{font-size:64px;font-weight:900;line-height:1;color:var(--blue);}
-#arrivePop .apStreet{font-size:17px;font-weight:700;margin-top:4px;}
-#arrivePop .apPkg{font-size:16px;margin-top:10px;background:#eef3f9;border-radius:10px;padding:8px;font-weight:700;}
-#arrivePop.warn .apPkg{background:#fdeBe9;color:var(--red);}
-#arrivePop .apX{margin-top:10px;width:100%;border:none;border-radius:12px;background:var(--grey);color:#fff;font-size:16px;font-weight:700;padding:10px;position:relative;overflow:hidden;}
-#arriveProgBar{position:absolute;left:0;top:0;height:100%;background:rgba(255,255,255,.25);pointer-events:none;transition:width linear;}
-/* Volgende afslag */
-#turnRow{flex-basis:100%;font-size:14px;font-weight:700;background:rgba(0,0,0,.28);border-radius:8px;padding:5px 9px;margin-top:4px;display:none;align-items:center;gap:7px;}
+#navTop .street{font-size:22px;font-weight:600;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#navTop .meta{font-size:13px;color:var(--on-panel-2);margin-top:2px;}
+#navTop .dist{font-size:28px;font-weight:500;color:var(--accent);text-align:right;white-space:nowrap;font-family:var(--font-mono);line-height:1.1;}
+#navTop .dist small{display:block;font-size:13px;color:var(--on-panel-2);font-weight:400;margin-top:2px;}
+#nextRow{flex-basis:100%;font-size:13px;color:var(--on-panel-2);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#turnRow{flex-basis:100%;font-size:14px;font-weight:500;background:var(--panel-2);border-radius:var(--r-chip);padding:8px 12px;margin-top:8px;display:none;align-items:center;gap:10px;}
 #turnRow .ta{flex:0 0 auto;display:flex;align-items:center;}
-#turnRow .ta .lic{width:22px;height:22px;stroke-width:2.2;}
-/* Adresnotitie popup */
-#notesPop{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);z-index:860;background:#fff;border-radius:22px;box-shadow:0 6px 30px rgba(0,0,0,.45);padding:18px 24px;text-align:center;min-width:240px;max-width:88vw;border:4px solid #ff6d00;display:none;}
-#notesPop .nIcon{font-size:44px;line-height:1;}
-#notesPop .nTitle{font-size:19px;font-weight:800;margin:6px 0 4px;}
-#notesPop .nText{font-size:15px;color:var(--text-soft);margin-bottom:12px;}
-#notesPop .nX{width:100%;border:none;border-radius:12px;background:var(--blue);color:#fff;font-size:16px;font-weight:700;padding:10px;cursor:pointer;position:relative;overflow:hidden;}
-/* Notitie-badge op stop-rij */
-.note-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#ff6d00;margin-left:5px;vertical-align:middle;}
-#speedBox{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom) + 122px);z-index:500;display:none;flex-direction:column;align-items:center;gap:6px;}
-#limitSign{display:none;width:62px;height:62px;border-radius:50%;background:#fff;border:7px solid #d63b2f;color:#10141a;font-size:26px;font-weight:900;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.35);}
-#speedNow{background:#fff;border-radius:14px;padding:6px 12px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.35);min-width:62px;cursor:pointer;}
-#speedNow .v{font-size:26px;font-weight:900;line-height:1;font-family:var(--font-mono);}
-#speedNow .u{font-size:11px;color:var(--text-soft);font-weight:700;}
+#turnRow .ta .lic{width:20px;height:20px;stroke-width:2;}
+#navBottom{flex:0 0 auto;background:var(--surface);padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);display:flex;gap:8px;z-index:500;border-top:1px solid var(--line);}
+#navBottom .btn{flex-direction:column;gap:4px;font-size:12px;font-weight:500;padding:8px 4px;line-height:1.1;border-radius:var(--r-control);}
+#navBottom .btn .ic .lic{width:20px;height:20px;}
+.fab{position:absolute;z-index:500;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:50%;width:48px;height:48px;box-shadow:var(--shadow-2);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background var(--t-fast) var(--ease);}
+.fab:active{background:var(--surface-2);}
+.fab .lic{width:22px;height:22px;}
+#fabCenter{right:12px;bottom:calc(env(safe-area-inset-bottom) + 120px);flex-direction:column;gap:2px;}
+#fabCenter .fci{display:flex;}
+#fabCenter .fci .lic{width:20px;height:20px;}
+#fabCenter .fcl{font-size:9px;font-weight:500;color:var(--text-2);}
+#fabCenter.mode-heading .fci{color:var(--brand-ink);}
+#fabZoomIn{right:12px;bottom:calc(env(safe-area-inset-bottom) + 240px);font-size:20px;font-weight:400;}
+#fabZoomOut{right:12px;bottom:calc(env(safe-area-inset-bottom) + 180px);font-size:20px;font-weight:400;}
+
+/* ---- panelen ---- */
+.panel{position:fixed;inset:0;background:rgba(10,10,9,.5);z-index:900;display:none;}
+.panel.open{display:flex;flex-direction:column;justify-content:flex-end;animation:fadeIn var(--t-enter) var(--ease);}
+@keyframes fadeIn{from{background:rgba(10,10,9,0);}to{background:rgba(10,10,9,.5);}}
+.panel .sheet{position:relative;background:var(--surface);border-radius:var(--r-sheet) var(--r-sheet) 0 0;max-height:88%;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);box-shadow:var(--shadow-3);animation:slideUp var(--t-enter) var(--ease);}
+@keyframes slideUp{from{transform:translateY(100%);}to{transform:translateY(0);}}
+.panel.closing{animation:fadeOut var(--t-fast) var(--ease) forwards;}
+.panel.closing .sheet{animation:slideDown var(--t-fast) var(--ease) forwards;}
+@keyframes fadeOut{to{background:rgba(10,10,9,0);}}
+@keyframes slideDown{to{transform:translateY(100%);}}
+.panel .sheet::before{content:'';width:36px;height:4px;border-radius:2px;background:var(--line-strong);position:absolute;top:8px;left:50%;transform:translateX(-50%);}
+.sheet h2{margin:0;padding:24px 16px 12px;font-size:17px;font-weight:600;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;}
+.sheet h2 .x{flex:0 0 32px;background:var(--surface-2);border:none;cursor:pointer;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text-2);padding:0;}
+.sheet h2 > span:first-child{min-width:0;display:flex;align-items:center;gap:8px;}
+.sheet h2 .x .lic{width:18px;height:18px;}
+.sheet .body{overflow-y:auto;padding:8px 16px;}
+.menu-btns{display:flex;flex-direction:column;gap:8px;padding:8px 16px 16px;}
+
+/* ---- stoplijst ---- */
+/* De genummerde schijf is het vaste herkenningspunt: hetzelfde nummer als
+   op het pakket en op de kaartmarker. Rustig grijs, behalve de stop waar
+   je nu staat: die is geel. Eén helder element per lijst. */
+.stop-row{display:flex;align-items:center;gap:12px;padding:12px 8px;border-bottom:1px solid var(--line);cursor:pointer;}
+.stop-row .num{flex:0 0 36px;height:36px;border-radius:50%;background:var(--surface-2);color:var(--text);display:flex;align-items:center;justify-content:center;font-weight:500;font-size:15px;font-family:var(--font-mono);}
+.stop-row .num .lic{width:18px;height:18px;}
+.stop-row.done .num{background:transparent;color:var(--green-ink);box-shadow:inset 0 0 0 1px var(--line);}
+.stop-row.skipped .num{background:transparent;color:var(--text-3);box-shadow:inset 0 0 0 1px var(--line);}
+.stop-row.current .num{background:var(--accent);color:#1a1917;}
+.stop-row.current{background:var(--surface-2);border-radius:var(--r-chip);}
+.stop-row .info{flex:1;min-width:0;}
+.stop-row .a1{font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stop-row.done .a1,.stop-row.skipped .a1{color:var(--text-3);}
+.stop-row .a2{font-size:13px;color:var(--text-2);margin-top:1px;}
+.stop-row .a2 .lic{width:13px;height:13px;vertical-align:-.15em;}
+.stop-row .eta{font-size:14px;font-weight:500;color:var(--text-2);white-space:nowrap;font-family:var(--font-mono);}
+/* Meer dan één pakket op dit adres: geen streepjespatroon maar een
+   telbaar cijfertje op de schijf. */
+.stop-row.multi .num{box-shadow:inset 0 0 0 2px var(--accent);}
+.note-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--brand);margin-left:6px;vertical-align:middle;}
+.stop-row .drag-handle{flex:0 0 20px;display:flex;align-items:center;justify-content:center;color:var(--text-3);cursor:grab;touch-action:none;}
+.stop-row .drag-handle .lic{width:16px;height:16px;}
+.stop-row.dragging{opacity:.4;}
+.stop-row.drag-over{box-shadow:inset 0 2px 0 var(--brand);}
+.stop-ghost{position:fixed;left:0;right:0;z-index:1500;pointer-events:none;background:var(--surface);box-shadow:var(--shadow-2);border-radius:var(--r-card);border:1px solid var(--line-strong);}
+
+/* ---- instellingen ---- */
+.setrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 4px;border-bottom:1px solid var(--line);font-size:16px;min-height:56px;}
+.setrow:last-child{border-bottom:none;}
+.setrow > span{min-width:0;flex:1;}
+.setrow small{display:block;color:var(--text-2);font-size:13px;font-weight:400;margin-top:2px;line-height:1.4;}
+.setrow .val{font-family:var(--font-mono);color:var(--text-2);font-size:15px;}
+/* Een schuifregelaar met een uitleg ernaast wordt altijd te smal, dus staat
+   hij onder zijn eigen label op volle breedte. */
+.setslider{padding:14px 4px 16px;border-bottom:1px solid var(--line);}
+.setslider .ssHead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:16px;}
+.setslider .ssHint{font-size:13px;color:var(--text-2);margin-top:2px;line-height:1.4;}
+.setslider input[type=range]{width:100%;margin:12px 0 0;accent-color:var(--text-2);}
+.setrow .switch{flex:0 0 52px;width:52px;height:32px;border-radius:16px;background:var(--surface-3);box-shadow:inset 0 0 0 1px var(--line);position:relative;cursor:pointer;border:none;padding:0;transition:background var(--t-fast) var(--ease);}
+.setrow .switch.on{background:var(--green);box-shadow:none;}
+.setrow .switch::after{content:'';position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:var(--shadow-1);transition:left var(--t-fast) var(--ease);}
+.setrow .switch.on::after{left:24px;}
+.setblock{padding:16px 4px;border-bottom:1px solid var(--line);}
+.setblock .sbTitle{font-size:16px;margin-bottom:4px;display:flex;align-items:center;gap:8px;}
+.setblock .sbHint{font-size:13px;color:var(--text-2);margin-bottom:12px;}
+.badge{display:inline-block;background:var(--surface-2);color:var(--text-2);border-radius:var(--r-chip);font-size:13px;padding:2px 8px;font-weight:400;font-family:var(--font-mono);}
+.badge.orange{background:var(--surface-2);color:var(--text-2);}
+input.txt,select.txt{width:100%;font-size:16px;padding:12px 14px;border-radius:var(--r-control);border:1px solid var(--line);background:var(--surface);color:var(--text);margin-bottom:8px;font-family:var(--font);}
+input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
+.appmeta{font-size:12px;color:var(--text-3);padding:4px 4px 16px;line-height:1.6;}
+
+/* ---- kaartmarkers ---- */
+.mk{display:flex;align-items:center;justify-content:center;border-radius:50%;color:#fff;font-weight:500;font-family:var(--font-mono);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35);font-size:13px;}
+.mk.pending{background:var(--panel);}
+.mk.done{background:var(--green);}
+.mk.skipped{background:var(--text-3);}
+.mk.current{background:var(--accent);color:#1a1917;font-size:15px;border-color:#1a1917;}
+.mk.ooo{border-color:var(--red);}
+.mk.steeg{border-color:var(--green);}
+.mk.multi{box-shadow:0 0 0 2px var(--accent),0 1px 3px rgba(0,0,0,.35);}
+.mk-gps{width:38px;height:38px;display:flex;align-items:center;justify-content:center;}
+.hnr-label{background:transparent;border:none;box-shadow:none;font-size:11px;font-weight:500;color:#2a2825;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;}
+/* Tijdens een pinch de DOM-markers uit de renderboom halen: MapLibre schrijft
+   anders op elk frame een transform naar 200+ losse elementen. */
+.map-pinch .maplibregl-marker:not(.mk-gps){display:none!important}
+.rf-attrib{position:relative;margin:0 6px 6px 0;}
+.rf-attrib-btn{width:20px;height:20px;border-radius:50%;border:none;background:rgba(255,255,255,.8);color:#2a2825;font:500 12px/20px var(--font);text-align:center;cursor:pointer;padding:0;}
+.rf-attrib-panel{display:none;position:absolute;right:0;bottom:26px;background:#fff;color:#2a2825;font-size:11px;line-height:1.4;white-space:nowrap;padding:6px 10px;border-radius:var(--r-chip);box-shadow:var(--shadow-2);}
+.rf-attrib-panel a{color:var(--brand-ink);}
+.rf-attrib.open .rf-attrib-panel{display:block;}
+
+/* ---- meldingen op de kaart ---- */
+#pkgWarn{position:absolute;left:0;right:0;z-index:520;background:var(--panel-2);color:var(--on-panel);font-size:15px;font-weight:400;padding:10px 16px;text-align:center;border-top:1px solid rgba(255,255,255,.08);}
+#pkgWarn .lic{width:16px;height:16px;vertical-align:-.18em;margin-right:6px;color:var(--on-panel-2);}
+#pkgWarn b{font-family:var(--font-mono);font-weight:600;color:var(--accent);}
+#pkgWarn.warn b{color:#ff8078;}
+#pkgWarn.steeg .lic{color:var(--accent);}
+#accWarn{position:absolute;left:0;right:0;z-index:515;background:var(--accent);color:#1a1917;font-size:14px;font-weight:500;padding:10px 16px;display:none;}
+#arrivePop,#notesPop{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);z-index:850;background:var(--surface);color:var(--text);border-radius:var(--r-sheet);box-shadow:0 8px 40px rgba(0,0,0,.4);padding:20px 24px;text-align:center;min-width:240px;max-width:88vw;border:1px solid var(--line);animation:popIn 180ms var(--ease);}
+@keyframes popIn{from{opacity:0;transform:translate(-50%,-50%) scale(.97);}to{opacity:1;transform:translate(-50%,-50%) scale(1);}}
+#notesPop{z-index:860;display:none;}
+/* Het aankomstnummer is het grootste op het scherm: dat nummer zoek je op
+   het pakket. Een rand links in de statuskleur, geen gekleurd kader rondom. */
+#arrivePop{border-left:3px solid var(--green);}
+#arrivePop.warn{border-left-color:var(--red);}
+#arrivePop .apNum{font-size:56px;font-weight:500;line-height:1;font-family:var(--font-mono);letter-spacing:-.02em;}
+#arrivePop .apStreet{font-size:16px;font-weight:500;margin-top:4px;}
+#arrivePop .apPkg{font-size:15px;margin-top:12px;background:var(--surface-2);border-radius:var(--r-chip);padding:10px 12px;font-weight:400;line-height:1.5;}
+#arrivePop.warn .apPkg{background:var(--surface-2);color:var(--red);}
+#arrivePop .apPkg b{font-family:var(--font-mono);font-weight:600;}
+#arrivePop .apX,#notesPop .nX{margin-top:12px;width:100%;border:none;border-radius:var(--r-control);background:var(--surface-2);color:var(--text);font-size:15px;font-weight:500;padding:12px;cursor:pointer;position:relative;overflow:hidden;}
+#notesPop .nX{background:var(--brand);color:#fff;}
+#notesPop .nX.secondary{background:var(--surface-2);color:var(--text);margin-bottom:8px;}
+#arriveProgBar,#notesProgBar{position:absolute;left:0;top:0;height:100%;background:rgba(26,25,23,.08);pointer-events:none;transition:width linear;}
+#notesPop .nX:not(.secondary) #notesProgBar{background:rgba(255,255,255,.2);}
+#notesPop{border-left:3px solid var(--accent-dark);}
+#notesPop .nIcon .lic{width:32px;height:32px;stroke:var(--accent-dark);}
+#notesPop .nTitle{font-size:18px;font-weight:600;margin:8px 0 4px;}
+#notesPop .nText{font-size:15px;color:var(--text-2);margin-bottom:12px;line-height:1.45;}
+
+/* ---- snelheid ---- */
+#speedBox{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom) + 120px);z-index:500;display:none;flex-direction:column;align-items:center;gap:8px;}
+#limitSign{display:none;width:56px;height:56px;border-radius:50%;background:#fff;border:6px solid var(--red);color:#1a1917;font-size:22px;font-weight:600;font-family:var(--font-mono);align-items:center;justify-content:center;box-shadow:var(--shadow-2);}
+#speedNow{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-control);padding:6px 12px;text-align:center;box-shadow:var(--shadow-2);min-width:60px;cursor:pointer;}
+#speedNow .v{font-size:24px;font-weight:500;line-height:1.1;font-family:var(--font-mono);}
+#speedNow .u{font-size:11px;color:var(--text-2);}
 #speedNow.over .v{color:var(--red);}
-/* Snelheidsgrafiek-paneel */
-#spdGraphReadout{text-align:center;font-size:16px;font-weight:800;color:var(--text);min-height:22px;margin-bottom:8px;font-family:var(--font-mono);}
-#spdGraphWrap{position:relative;touch-action:none;background:var(--bg);border-radius:14px;padding:6px;}
+#spdGraphReadout{text-align:center;font-size:15px;font-weight:500;color:var(--text);min-height:22px;margin-bottom:12px;font-family:var(--font-mono);}
+#spdGraphWrap{position:relative;touch-action:none;background:var(--surface-2);border-radius:var(--r-card);padding:8px;}
 #spdGraphSvg{width:100%;height:140px;display:block;}
-#accWarn{position:absolute;left:0;right:0;z-index:515;background:var(--accent);color:#10141a;font-size:15px;font-weight:700;padding:9px 14px;display:none;}
-/* Lucide icoonsysteem — één consistente lijnstijl door de hele app */
-.lic{width:24px;height:24px;display:inline-block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.18em;flex:0 0 auto;}
-.lic.sm{width:15px;height:15px;vertical-align:-.22em;}
-.lic.big{width:64px;height:64px;}
-.mk .lic{width:64%;height:64%;}
-#navStreet .lic{width:26px;height:26px;vertical-align:-.18em;}
-.lic.spin{animation:licspin 1s linear infinite;}
+
+/* ---- iconen ---- */
+.lic{width:20px;height:20px;display:inline-block;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.18em;flex:0 0 auto;}
+.lic.sm{width:14px;height:14px;vertical-align:-.2em;}
+.lic.big{width:40px;height:40px;}
+.mk .lic{width:60%;height:60%;}
+.lic.spin{animation:licspin 900ms linear infinite;}
 @keyframes licspin{to{transform:rotate(360deg);}}
-.nIcon .lic{width:46px;height:46px;stroke:#ff6d00;}
-.fci .lic{width:23px;height:23px;}
-#adminBtn .lic{width:14px;height:14px;}
-#testBar .lic{width:15px;height:15px;}
-#drop .lic{width:64px;height:64px;stroke:var(--blue);stroke-width:1.6;margin:0 auto 12px;display:block;}
-#apNum .lic,.apStreet .lic{vertical-align:-.15em;}
 .ic{display:flex;align-items:center;justify-content:center;}
-.ic .lic{width:25px;height:25px;}
-header.bar img.logo{width:32px;height:32px;border-radius:8px;flex:0 0 auto;}
-#dropArt svg{width:84px;height:84px;display:block;margin:0 auto 10px;}
+#adminBtn .lic{width:14px;height:14px;}
+#testBar .lic{width:14px;height:14px;}
+
+/* ---- einde rit ---- */
+#rideCompleteScreen{display:none;position:fixed;inset:0;z-index:2700;background:var(--bg);overflow-y:auto;}
+#rideCompleteScreen .rcInner{min-height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;padding:calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px);max-width:480px;margin:0 auto;}
+.rcLead{font-size:15px;color:var(--text-2);margin-bottom:4px;}
+.rcTitle{margin:0 0 24px;font-size:28px;font-weight:600;letter-spacing:-.01em;}
+.rcMain{display:flex;align-items:baseline;gap:10px;padding-bottom:16px;border-bottom:1px solid var(--line);}
+.rcMain .stat-v{font-size:48px;font-weight:500;font-family:var(--font-mono);line-height:1;letter-spacing:-.02em;}
+.rcMain .stat-l{font-size:15px;color:var(--text-2);}
+.rcRow{display:flex;justify-content:space-between;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px;}
+.rcRow .stat-l{color:var(--text-2);}
+.rcRow .stat-v{font-family:var(--font-mono);font-weight:500;}
+.rcNote{margin-top:16px;font-size:14px;color:var(--text-2);display:flex;align-items:center;gap:8px;}
+
+/* ---- offline ---- */
+#offlinePill{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 88px);z-index:1200;background:var(--panel);color:var(--on-panel);font-size:13px;font-weight:400;padding:8px 14px;border-radius:16px;box-shadow:var(--shadow-2);align-items:center;gap:8px;}
+#offlinePill.show{display:flex;}
+
+/* ---- adres zoeken ---- */
+#addSearchResults{margin:0 0 8px;}
+.addsr{display:flex;align-items:center;gap:12px;padding:12px 8px;border-bottom:1px solid var(--line);cursor:pointer;font-size:15px;}
+.addsr:active{background:var(--surface-2);}
+.addsr .lic{width:16px;height:16px;color:var(--text-3);flex:0 0 auto;}
+.addsr .asTxt{flex:1;min-width:0;}
+.addsr .asTxt b{font-weight:500;}
+.addsr .asTxt small{display:block;color:var(--text-2);font-size:13px;}
+.addsep{display:flex;align-items:center;gap:12px;color:var(--text-3);font-size:13px;margin:16px 0 12px;}
+.addsep::before,.addsep::after{content:'';flex:1;height:1px;background:var(--line);}
+.hint{font-size:14px;color:var(--text-2);margin-bottom:12px;line-height:1.45;}
+.formmsg{margin-top:8px;font-size:14px;color:var(--red);}
+
+/* ---- adminpaneel ---- */
+#adminBtn{margin-left:auto;background:rgba(255,255,255,.1);border:none;border-radius:var(--r-chip);padding:6px 10px;font-size:13px;color:var(--on-panel-2);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;gap:6px;}
+#adminLoginModal{position:fixed;inset:0;background:rgba(10,10,9,.6);z-index:3000;display:none;align-items:center;justify-content:center;padding:16px;}
+#adminLoginModal .alCard{background:var(--surface);border-radius:var(--r-sheet);padding:24px;width:min(340px,100%);}
+#adminLoginModal h2{margin:0 0 16px;font-size:18px;font-weight:600;}
+#adminLoginModal input{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-control);font-size:16px;margin-bottom:8px;background:var(--surface);color:var(--text);font-family:var(--font);}
+#adminLoginModal .err{color:var(--red);font-size:13px;margin:4px 0 12px;min-height:18px;}
+#adminPanel{position:fixed;inset:0;background:var(--bg);z-index:2900;overflow-y:auto;display:none;flex-direction:column;}
+#adminPanel .aHead{background:var(--panel);color:var(--on-panel);padding:calc(env(safe-area-inset-top) + 14px) 16px 14px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;}
+#adminPanel .aHead h2{margin:0;font-size:17px;font-weight:600;}
+.aSection{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:16px;margin:12px;}
+.aSection h3{margin:0 0 12px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;}
+.aSection p{color:var(--text-2);font-size:13px;margin:0;}
+.aRow{display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;gap:12px;}
+.aRow:last-of-type{border-bottom:none;}
+.aRow .aInfo{flex:1;min-width:0;word-break:break-word;line-height:1.5;}
+.aRow .aMeta{color:var(--text-2);}
+#testBar{display:none;background:var(--accent);color:#1a1917;text-align:center;padding:6px 8px;font-size:12px;font-weight:500;position:fixed;top:0;left:0;right:0;z-index:2800;}
+
 @media (min-width:700px){
-  /* snelheidsmeter en bord verhuizen van de kaart naar de rode balk */
-  #speedBox{left:auto;right:190px;top:calc(env(safe-area-inset-top) + 8px);bottom:auto;flex-direction:row;align-items:center;gap:8px;z-index:530;}
-  #limitSign{width:46px;height:46px;font-size:20px;border-width:5px;}
+  #speedBox{left:auto;right:180px;top:calc(env(safe-area-inset-top) + 8px);bottom:auto;flex-direction:row;align-items:center;gap:8px;z-index:530;}
+  #limitSign{width:44px;height:44px;font-size:18px;border-width:5px;}
   #speedNow{padding:4px 10px;min-width:52px;}
   #speedNow .v{font-size:20px;}
-  #navTop .dest{padding-right:170px;}
+  #navTop .dest{padding-right:160px;}
+  .pGrid{grid-template-columns:1fr 1fr 1fr;}
 }
 @media (orientation:landscape){
   #navTop .street{font-size:20px;}
-  #navBottom .btn{padding:5px 4px 7px;font-size:12px;}
-  #navBottom .btn .ic{font-size:17px;margin-bottom:1px;}
-  .ic svg{width:19px;height:19px;}
-  #fabCenter{bottom:calc(env(safe-area-inset-bottom) + 78px);} #fabZoomOut{bottom:calc(env(safe-area-inset-bottom) + 143px);} #fabZoomIn{bottom:calc(env(safe-area-inset-bottom) + 208px);}
-  #speedBox{bottom:calc(env(safe-area-inset-bottom) + 78px);}
+  #navBottom .btn{padding:6px 4px;font-size:11px;}
+  #navBottom .btn .ic .lic{width:18px;height:18px;}
+  #fabCenter{bottom:calc(env(safe-area-inset-bottom) + 76px);}
+  #fabZoomOut{bottom:calc(env(safe-area-inset-bottom) + 136px);}
+  #fabZoomIn{bottom:calc(env(safe-area-inset-bottom) + 196px);}
+  #speedBox{bottom:calc(env(safe-area-inset-bottom) + 76px);}
 }
-/* ---- ADMIN PANEL ---- */
-#adminBtn{margin-left:auto;background:transparent;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:4px 10px;font-size:12px;color:rgba(255,255,255,.8);cursor:pointer;flex-shrink:0;}
-#adminLoginModal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.65);z-index:3000;display:none;align-items:center;justify-content:center;}
-#adminLoginModal .alCard{background:#fff;border-radius:20px;padding:28px 24px;width:min(340px,88vw);text-align:center;}
-#adminLoginModal h2{margin:0 0 18px;font-size:20px;}
-#adminLoginModal input{width:100%;box-sizing:border-box;padding:11px 14px;border:1.5px solid #d0d5de;border-radius:12px;font-size:16px;margin-bottom:10px;}
-#adminLoginModal .err{color:#d40511;font-size:13px;margin-top:4px;min-height:18px;}
-#adminPanel{position:fixed;top:0;left:0;right:0;bottom:0;background:#f4f6f9;z-index:2900;overflow-y:auto;display:none;flex-direction:column;}
-#adminPanel .aHead{background:#d40511;color:#fff;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;}
-#adminPanel .aHead h2{margin:0;font-size:18px;}
-.aSection{background:#fff;border-radius:16px;padding:16px;margin:10px 12px;box-shadow:0 1px 4px rgba(0,0,0,.08);}
-.aSection h3{margin:0 0 12px;font-size:15px;color:#10141a;}
-.aRow{display:flex;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px solid #eef1f5;font-size:13px;gap:8px;}
-.aRow:last-of-type{border-bottom:none;}
-.aRow .aInfo{flex:1;min-width:0;word-break:break-word;}
-#testBar{display:none;background:#ff6d00;color:#fff;text-align:center;padding:4px 8px;font-size:12px;font-weight:700;position:fixed;top:0;left:0;right:0;z-index:2800;}
-/* ---- EINDE-RIT OVERZICHT ---- */
-#rideCompleteScreen{display:none;position:fixed;inset:0;z-index:2700;background:linear-gradient(160deg,#e10613,#9c0009);overflow-y:auto;}
-/* Inhoud verticaal centreren i.p.v. bovenaan geplakt (was te hoog in beeld) */
-#rideCompleteScreen .rcInner{min-height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;}
-/* ---- OFFLINE INDICATOR ---- */
-#offlinePill{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 92px);z-index:1200;background:#10141a;color:var(--accent);font-size:13px;font-weight:700;padding:7px 14px;border-radius:99px;box-shadow:0 3px 12px rgba(0,0,0,.35);display:none;align-items:center;gap:7px;}
-#offlinePill.show{display:flex;}
-/* ---- SLEEPHANDVAT STOPLIJST ---- */
-.stop-row .drag-handle{flex:0 0 26px;display:flex;align-items:center;justify-content:center;color:var(--grey);cursor:grab;touch-action:none;margin-left:-4px;}
-.stop-row .drag-handle .lic{width:20px;height:20px;}
-.stop-row.dragging{opacity:.4;}
-.stop-row.drag-over{box-shadow:inset 0 3px 0 var(--accent);}
-.stop-ghost{position:fixed;left:0;right:0;z-index:1500;pointer-events:none;background:var(--card);box-shadow:var(--shadow-lg);border-radius:12px;border:2px solid var(--accent);opacity:.96;}
-/* ---- ADRES ZOEKEN BIJ NIEUWE STOP ---- */
-#addSearchResults{margin:2px 0 6px;}
-.addsr{display:flex;align-items:center;gap:9px;padding:11px 10px;border-bottom:1px solid var(--border);cursor:pointer;font-size:15px;}
-.addsr:active{background:var(--bg);}
-.addsr .lic{width:18px;height:18px;color:var(--blue);flex:0 0 auto;}
-.addsr .asTxt{flex:1;min-width:0;}
-.addsr .asTxt b{font-weight:700;}
-.addsr .asTxt small{display:block;color:var(--text-soft);font-size:13px;}
-.addsep{display:flex;align-items:center;gap:10px;color:var(--text-soft);font-size:13px;margin:14px 0 10px;}
-.addsep::before,.addsep::after{content:'';flex:1;height:1px;background:var(--border);}
-body.dark .addsr:active{background:#0f1520;}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;transition-duration:1ms!important;}
+}
 </style>
 </head>
 <body>
 
 <!-- SCHERM 1: UPLOAD -->
-<div id="testBar"><svg class="lic" viewBox="0 0 24 24"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg> TEST MODUS — aanpassingen worden NIET opgeslagen</div>
+<div id="testBar"><svg class="lic" viewBox="0 0 24 24"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg> Testmodus, er wordt niets opgeslagen</div>
 <div id="scr-upload" class="screen active" style="position:relative">
   <header class="bar"><img class="logo" src="icon.png" onerror="this.style.display='none'">RouteFast Planner<span class="sub"></span><button id="adminBtn" onclick="openAdminLogin()"><svg class="lic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg> Admin</button></header>
   <div class="content">
     <div id="drop" onclick="document.getElementById('file').click()">
-      <span id="dropArt"><svg viewBox="0 0 512 512"><ellipse cx="172" cy="448" rx="52" ry="13" fill="#E0AC00"/><ellipse cx="392" cy="294" rx="34" ry="9" fill="#E0AC00"/><path d="M 200 430 C 300 430 250 330 330 320 C 410 310 350 300 388 286" stroke="#D40511" stroke-width="22" fill="none" stroke-linecap="round"/><path d="M 172 250 c -50 0 -84 38 -84 82 c 0 56 64 84 84 112 c 20 -28 84 -56 84 -112 c 0 -44 -34 -82 -84 -82 z" fill="#D40511"/><circle cx="172" cy="330" r="32" fill="#FFCC00"/><path d="M 392 188 c -28 0 -47 21 -47 46 c 0 31 36 47 47 63 c 11 -16 47 -32 47 -63 c 0 -25 -19 -46 -47 -46 z" fill="#D40511"/><circle cx="392" cy="232" r="17" fill="#FFCC00"/></svg></span>Tik hier om je PDF-planning te kiezen<br><small style="font-size:14px;color:var(--text-soft)">DHL laadlijst met één of meer ritten</small>
+      <span id="dropArt"><svg viewBox="0 0 512 512"><ellipse cx="172" cy="448" rx="52" ry="13" fill="#E0AC00"/><ellipse cx="392" cy="294" rx="34" ry="9" fill="#E0AC00"/><path d="M 200 430 C 300 430 250 330 330 320 C 410 310 350 300 388 286" stroke="#D40511" stroke-width="22" fill="none" stroke-linecap="round"/><path d="M 172 250 c -50 0 -84 38 -84 82 c 0 56 64 84 84 112 c 20 -28 84 -56 84 -112 c 0 -44 -34 -82 -84 -82 z" fill="#D40511"/><circle cx="172" cy="330" r="32" fill="#FFCC00"/><path d="M 392 188 c -28 0 -47 21 -47 46 c 0 31 36 47 47 63 c 11 -16 47 -32 47 -63 c 0 -25 -19 -46 -47 -46 z" fill="#D40511"/><circle cx="392" cy="232" r="17" fill="#FFCC00"/></svg></span>Laadlijst openen<small>Kies de PDF met je ritten van vandaag</small>
     </div>
     <input type="file" id="file" accept="application/pdf" style="display:none">
-    <div id="factTicket"></div>
     <div id="resumeCard" class="card" style="display:none">
-      <div style="font-size:17px;font-weight:700;margin-bottom:10px">Vorige rit verdergaan?</div>
-      <div id="resumeInfo" style="font-size:15px;color:var(--text-soft);margin-bottom:12px"></div>
+      <div style="font-size:16px;font-weight:500;margin-bottom:4px">Rit van vandaag hervatten</div>
+      <div id="resumeInfo" class="hint"></div>
       <button class="btn green" onclick="resumeRide()"><svg class="lic" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>Verdergaan</button>
     </div>
   </div>
@@ -353,9 +394,9 @@ body.dark .addsr:active{background:#0f1520;}
 <div id="scr-rides" class="screen">
   <header class="bar">Kies je rit<span class="sub" id="ridesSub"></span></header>
   <div class="content">
-    <input id="rideSearch" type="search" placeholder="Zoek op ritnummer of chauffeur..." oninput="renderRides()">
+    <input id="rideSearch" type="search" placeholder="Zoek rit of chauffeur" oninput="renderRides()">
     <div id="rideList"></div>
-    <button class="btn grey" style="margin-top:6px" onclick="show('scr-upload')">← Andere PDF</button>
+    <button class="btn grey" style="margin-top:8px" onclick="show('scr-upload')">Andere laadlijst</button>
   </div>
 </div>
 
@@ -364,11 +405,11 @@ body.dark .addsr:active{background:#0f1520;}
   <header class="bar">Route voorbereiden</header>
   <div class="content">
     <div class="card">
-      <div id="loadtitle" style="font-size:20px;font-weight:800"></div>
+      <div id="loadtitle" style="font-size:17px;font-weight:500"></div>
       <div id="loadbarWrap"><div id="loadbar"></div></div>
-      <div id="loadmsg">Adressen opzoeken...</div>
+      <div id="loadmsg">Adressen opzoeken</div>
     </div>
-    <div id="geoWarn" class="card" style="display:none;border-left:6px solid var(--red)"></div>
+    <div id="geoWarn" class="card" style="display:none;border-left:3px solid var(--red)"></div>
   </div>
 </div>
 
@@ -378,10 +419,9 @@ body.dark .addsr:active{background:#0f1520;}
   <div class="content">
     <div id="previewMap"></div>
     <div id="previewStats"></div>
-    <div id="previewWarn" class="card" style="display:none;border-left:6px solid var(--red)"></div>
-    <div id="previewSpacer"></div>
-    <button class="btn green" onclick="startNavigationFromPreview()"><svg class="lic" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>Start rit</button>
-    <button class="btn grey" style="margin-top:10px" onclick="show('scr-rides')">← Andere rit kiezen</button>
+    <div id="previewWarn" class="card" style="display:none;border-left:3px solid var(--red)"></div>
+    <button class="btn" onclick="startNavigationFromPreview()"><svg class="lic" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>Start rit</button>
+    <button class="btn grey" style="margin-top:8px" onclick="show('scr-rides')">Andere rit</button>
   </div>
 </div>
 
@@ -412,18 +452,18 @@ body.dark .addsr:active{background:#0f1520;}
     <div class="nIcon" id="notesIcon"><svg class="lic" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></div>
     <div class="nTitle" id="notesTitle"></div>
     <div class="nText" id="notesText"></div>
-    <div id="notesPkg" style="font-size:14px;font-weight:700;color:#10141a;margin:6px 0 10px"></div>
-    <button class="nX" onclick="moreInfoNotesPop()" style="background:#ff6d00;margin-bottom:8px">Meer informatie</button>
-    <button class="nX" id="notesBegrepen" onclick="hideNotesPop()">Begrepen<div id="notesProgBar" style="position:absolute;left:0;top:0;height:100%;background:rgba(255,255,255,.25);pointer-events:none;transition:width linear;width:100%"></div></button>
+    <div id="notesPkg" style="font-size:14px;color:var(--text-2);margin:8px 0 12px"></div>
+    <button class="nX secondary" onclick="moreInfoNotesPop()">Meer informatie</button>
+    <button class="nX" id="notesBegrepen" onclick="hideNotesPop()">Begrepen<div id="notesProgBar" style="width:100%"></div></button>
   </div>
   <div id="map"></div>
-  <button class="fab" id="fabZoomIn" onclick="fabZoom(1)">＋</button>
-  <button class="fab" id="fabZoomOut" onclick="fabZoom(-1)">－</button>
-  <button class="fab" id="fabCenter" onclick="cycleFabCenter()"><span class="fci" id="fabCenterIcon"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span><span class="fcl" id="fabCenterLabel">HEADING</span></button>
+  <button class="fab" id="fabZoomIn" onclick="fabZoom(1)" aria-label="Inzoomen"><svg class="lic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+  <button class="fab" id="fabZoomOut" onclick="fabZoom(-1)" aria-label="Uitzoomen"><svg class="lic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <button class="fab" id="fabCenter" onclick="cycleFabCenter()"><span class="fci" id="fabCenterIcon"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span><span class="fcl" id="fabCenterLabel">Koers</span></button>
   <div id="navBottom">
     <button class="btn green" onclick="completeCurrent()"><span class="ic"><svg class="lic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Klaar</button>
-    <button class="btn orange" onclick="skipCurrent()"><span class="ic"><svg class="lic" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg></span>Overslaan</button>
-    <button class="btn" onclick="openStops()"><span class="ic"><svg class="lic" viewBox="0 0 24 24"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg></span>Stops</button>
+    <button class="btn grey" onclick="skipCurrent()"><span class="ic"><svg class="lic" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg></span>Overslaan</button>
+    <button class="btn grey" onclick="openStops()"><span class="ic"><svg class="lic" viewBox="0 0 24 24"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg></span>Stops</button>
     <button class="btn grey" style="flex:0 0 60px" onclick="openPanel('panel-settings')"><span class="ic"><svg class="lic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span></button>
   </div>
 </div>
@@ -434,7 +474,7 @@ body.dark .addsr:active{background:#0f1520;}
     <h2><span id="stopsTitle">Stops</span><button class="x" onclick="closePanel('panel-stops')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
     <div class="body" id="stopList"></div>
     <div class="menu-btns">
-      <button class="btn" onclick="openAddStop()"><svg class="lic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Nieuwe stop toevoegen</button>
+      <button class="btn grey" onclick="openAddStop()"><svg class="lic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Nieuwe stop toevoegen</button>
     </div>
   </div>
 </div>
@@ -450,17 +490,17 @@ body.dark .addsr:active{background:#0f1520;}
 <!-- PANEL: STOP TOEVOEGEN -->
 <div class="panel" id="panel-addstop">
   <div class="sheet">
-    <h2>Nieuwe stop<button class="x" onclick="closePanel('panel-addstop')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
+    <h2><span>Nieuwe stop</span><button class="x" onclick="closePanel('panel-addstop')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
     <div class="body">
-      <input class="txt" id="addSearch" placeholder="Zoek adres, bijv. Wattstraat 3 Raalte" oninput="onAddSearchInput()" autocomplete="off">
+      <input class="txt" id="addSearch" placeholder="Zoek adres, bijvoorbeeld Wattstraat 3 Raalte" oninput="onAddSearchInput()" autocomplete="off">
       <div id="addSearchResults"></div>
       <div class="addsep">of vul handmatig in</div>
-      <input class="txt" id="addPC" placeholder="Postcode (bijv. 8131GG)" autocapitalize="characters">
-      <input class="txt" id="addNR" placeholder="Huisnummer (bijv. 8 of 22 B)">
-      <input class="txt" id="addNote" placeholder="Notitie / naam (optioneel)">
-      <button class="btn green" onclick="addStop('auto')"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>Beste plek in de route (automatisch)</button>
+      <input class="txt" id="addPC" placeholder="Postcode" autocapitalize="characters">
+      <input class="txt" id="addNR" placeholder="Huisnummer">
+      <input class="txt" id="addNote" placeholder="Notitie of naam, optioneel">
+      <button class="btn green" onclick="addStop('auto')"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>Beste plek in de route</button>
       <button class="btn" style="margin-top:10px" onclick="addStop('next')"><svg class="lic" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>Direct na de huidige stop</button>
-      <div id="addMsg" style="margin-top:10px;color:var(--red);font-weight:700"></div>
+      <div id="addMsg" class="formmsg"></div>
     </div>
   </div>
 </div>
@@ -470,19 +510,19 @@ body.dark .addsr:active{background:#0f1520;}
   <div class="sheet">
     <h2><span id="notesEditTitle">Meldingen adres</span><button class="x" onclick="closePanel('panel-notes')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
     <div class="body" id="notesEditBody">
-      <div style="font-size:15px;color:var(--text-soft);margin-bottom:10px">Meldingen worden opgeslagen per adres en getoond bij aankomst.</div>
+      <div class="hint">Meldingen horen bij een adres en verschijnen bij aankomst.</div>
       <div id="notesList"></div>
       <div style="margin-top:14px">
         <select id="notesType" class="txt" style="margin-bottom:8px">
-          <option value="⚠️ Gevaarlijke hond">⚠️ Gevaarlijke hond</option>
-          <option value="📦 Afgesproken plek">📦 Afgesproken plek</option>
-          <option value="♿ Invalide bewoner">♿ Invalide bewoner</option>
-          <option value="🔔 Niet aanbellen">🔔 Niet aanbellen</option>
-          <option value="🐕 Hond los in tuin">🐕 Hond los in tuin</option>
-          <option value="🚪 Bel lang aanhouden">🚪 Bel lang aanhouden</option>
-          <option value="📍 Eigen notitie">📍 Eigen notitie</option>
+          <option value="Gevaarlijke hond">Gevaarlijke hond</option>
+          <option value="Afgesproken plek">Afgesproken plek</option>
+          <option value="Invalide bewoner">Invalide bewoner</option>
+          <option value="Niet aanbellen">Niet aanbellen</option>
+          <option value="Hond los in tuin">Hond los in tuin</option>
+          <option value="Bel lang aanhouden">Bel lang aanhouden</option>
+          <option value="Eigen notitie">Eigen notitie</option>
         </select>
-        <input class="txt" id="notesCustom" placeholder="Extra omschrijving (optioneel)">
+        <input class="txt" id="notesCustom" placeholder="Extra omschrijving, optioneel">
         <button class="btn green" onclick="addNote()"><svg class="lic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Melding opslaan</button>
       </div>
     </div>
@@ -492,34 +532,43 @@ body.dark .addsr:active{background:#0f1520;}
 <!-- PANEL: INSTELLINGEN -->
 <div class="panel" id="panel-settings">
   <div class="sheet">
-    <h2 id="settingsTitle">Instellingen<button class="x" id="settingsCloseBtn" onclick="closePanel('panel-settings')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
+    <h2 id="settingsTitle"><span>Instellingen</span><button class="x" id="settingsCloseBtn" onclick="closePanel('panel-settings')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
     <div class="body">
-      <div id="setupBanner" style="display:none;background:#e8f5e9;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:14px;color:#2e7d32">Stel je voorkeuren in — je kunt dit later altijd aanpassen via het instellingenscherm.</div>
-      <div class="setrow"><span>Chauffeur</span><span id="driverDisplay" style="font-size:14px;color:var(--text-soft)">—</span></div>
+      <div id="setupBanner" class="hint" style="display:none">Eerste keer met dit bezorgernummer. Stel je voorkeuren in, je kunt ze later altijd wijzigen.</div>
+      <div class="setrow"><span>Chauffeur</span><span id="driverDisplay" style="font-size:14px;color:var(--text-2)">—</span></div>
       <div class="setrow"><span>Donkere modus</span><button class="switch" id="swDark" onclick="toggleDark()"></button></div>
-      <div class="setrow"><span>Aankomstradius: <b id="radVal"></b> m</span><input type="range" min="15" max="75" step="5" id="radius" oninput="setRadius(this.value)"></div>
-      <div class="setrow"><span>Meldingsafstand: <b id="notifyVal"></b> m</span><input type="range" min="20" max="200" step="10" id="notifyDist" oninput="setNotifyDist(this.value)"></div>
+      <div class="setslider">
+        <div class="ssHead"><span>Aankomstradius</span><span class="val" id="radVal"></span></div>
+        <div class="ssHint">Binnen deze afstand telt een stop als bereikt</div>
+        <input type="range" min="15" max="75" step="5" id="radius" oninput="setRadius(this.value)" aria-label="Aankomstradius">
+      </div>
+      <div class="setslider">
+        <div class="ssHead"><span>Meldingsafstand</span><span class="val" id="notifyVal"></span></div>
+        <div class="ssHint">Zo ver van tevoren krijg je de adresmelding</div>
+        <input type="range" min="20" max="200" step="10" id="notifyDist" oninput="setNotifyDist(this.value)" aria-label="Meldingsafstand">
+      </div>
       <div class="setrow"><span>Automatisch afvinken (GPS)</span><button class="switch" id="swAuto" onclick="toggleSet('autoAdvance','swAuto')"></button></div>
-      <div class="setrow"><span>.1/.2- en 900-pakketten slim invoegen<small style="display:block;color:var(--text-soft);font-weight:500">Zet ze op de plek in de rit waar je toch al langskomt. De rest van de DHL-volgorde blijft ongewijzigd.</small></span><button class="switch" id="swOpt" onclick="toggleSet('optimize','swOpt')"></button></div>
+      <div class="setrow"><span>.1/.2 en 900-pakketten slim invoegen<small>Die zet de app op de plek waar je toch al langskomt. De rest van de DHL-volgorde blijft staan.</small></span><button class="switch" id="swOpt" onclick="toggleSet('optimize','swOpt')"></button></div>
       <div class="setrow"><span>Auto-zoom bij bochten</span><button class="switch" id="swAutoZoom" onclick="toggleSet('autoZoom','swAutoZoom')"></button></div>
       <div class="setrow"><span>Alle huisnummers op kaart</span><button class="switch" id="swAllHnr" onclick="toggleSet('allHouseNumbers','swAllHnr')"></button></div>
       <div class="setrow"><span>Geluid bij aankomst</span><button class="switch" id="swSound" onclick="toggleSet('sound','swSound')"></button></div>
-      <div style="padding:14px 4px;border-bottom:1px solid #eef1f5">
-        <div style="font-size:17px;margin-bottom:8px;display:flex;align-items:center;gap:8px"><svg class="lic" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Depot (terugkeer na laatste stop)</div>
-        <input class="txt" id="depotAddr" placeholder="bijv. Wattstraat 3, Raalte">
+      <div class="setblock">
+        <div class="sbTitle"><svg class="lic" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Depot</div>
+        <div class="sbHint">Waar je na de laatste stop naartoe rijdt</div>
+        <input class="txt" id="depotAddr" placeholder="Wattstraat 3, Raalte">
         <button class="btn small" onclick="saveDepot()">Depot opslaan</button>
-        <div id="depotMsg" style="font-size:13px;color:var(--text-soft);margin-top:6px"></div>
+        <div id="depotMsg" class="hint" style="margin:8px 0 0"></div>
       </div>
-      <div id="setupSaveRow" style="display:none;padding:0 4px 10px">
-        <button class="btn green" style="width:100%" onclick="saveSetupAndStart()"><svg class="lic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>Opslaan &amp; starten</button>
+      <div id="setupSaveRow" style="display:none;padding:16px 4px 8px">
+        <button class="btn green" onclick="saveSetupAndStart()"><svg class="lic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>Opslaan en starten</button>
       </div>
-      <div id="regularSaveRow" style="padding:0 4px 10px">
-        <button class="btn" id="saveProfileBtn" style="width:100%" onclick="saveProfileAndConfirm()"><svg class="lic" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>Instellingen opslaan</button>
+      <div id="regularSaveRow" style="padding:16px 4px 8px">
+        <button class="btn grey" id="saveProfileBtn" onclick="saveProfileAndConfirm()"><svg class="lic" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>Instellingen opslaan</button>
       </div>
-      <div id="endRideRow" style="padding:0 4px 14px">
+      <div id="endRideRow" style="padding:0 4px 16px">
         <button class="btn red" onclick="endRide()"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Rit beëindigen</button>
       </div>
-      <div style="font-size:13px;color:var(--grey);padding:0 4px 14px"><b>RouteFast build 51</b> · kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
+      <div class="appmeta">RouteFast build 53<br>Kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
     </div>
   </div>
 </div>
@@ -527,7 +576,7 @@ body.dark .addsr:active{background:#0f1520;}
 <!-- PANEL: SNELHEIDSGRAFIEK -->
 <div class="panel" id="panel-speedgraph">
   <div class="sheet">
-    <h2>Snelheid — laatste minuut<button class="x" onclick="closePanel('panel-speedgraph')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
+    <h2><span>Snelheid, laatste minuut</span><button class="x" onclick="closePanel('panel-speedgraph')"><svg class="lic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h2>
     <div class="body">
       <div id="spdGraphReadout">—</div>
       <div id="spdGraphWrap"><svg id="spdGraphSvg" viewBox="0 0 300 140" preserveAspectRatio="none"></svg></div>
@@ -557,7 +606,7 @@ body.dark .addsr:active{background:#0f1520;}
 <div id="rideCompleteScreen"></div>
 
 <!-- OFFLINE INDICATOR -->
-<div id="offlinePill"><svg class="lic sm" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 14 0"/><path d="m2 2 20 20"/></svg> Offline — opgeslagen kaart</div>
+<div id="offlinePill"><svg class="lic sm" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 14 0"/><path d="m2 2 20 20"/></svg> Offline, opgeslagen kaart</div>
 
 <script>
 'use strict';
@@ -608,12 +657,17 @@ const ICONS = {
   arrowUp:'<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   arrowUpShort:'<path d="m18 11-6-6-6 6"/><path d="M12 5v14"/>',
   arrowDownShort:'<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>',
+  grip:'<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>',
   move:'<polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/>',
   rotate:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>'
 };
 function ic(name, cls){ return '<svg class="lic'+(cls?' '+cls:'')+'" viewBox="0 0 24 24" aria-hidden="true">'+(ICONS[name]||'')+'</svg>'; }
-/* meldingscategorie -> icoon (op tekstinhoud, stored values blijven gelijk) */
+/* Meldingen van voor build 53 zijn opgeslagen met een emoji voor de tekst.
+   Die halen we er bij het tonen af; de opgeslagen tekst zelf blijft staan,
+   zodat bestaande meldingen gewoon blijven werken. */
+function stripEmoji(t) { return String(t || '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); }
+/* meldingscategorie -> icoon (op tekstinhoud, opgeslagen waarden blijven gelijk) */
 function noteIconName(t){ t=(t||'').toLowerCase();
   if(t.includes('hond')) return 'dog';
   if(t.includes('afgesproken')||t.includes('plek')) return 'package';
@@ -717,42 +771,6 @@ function groupRows(items) {
   rows.sort((a, b) => b.y - a.y);
   for (const r of rows) r.items.sort((a, b) => a.x - b.x);
   return rows.map(r => r.items.map(i => i.str.trim()).filter(Boolean));
-}
-/* ---------- FEITJE VAN DE DAG ----------
-   Puur decoratief tintje op het startscherm — wisselt automatisch per
-   kalenderdag, volledig client-side (geen netwerk nodig, werkt dus ook
-   offline meteen goed). */
-const DAILY_FACTS = [
-  'DHL komt van de achternamen Dalsey, Hillblom en Lynn — de drie oprichters die in 1969 in San Francisco begonnen met documenten tussen de VS en Hawaï vliegen.',
-  'Een gemiddelde bezorger in Nederland loopt en rijdt tijdens een dienst vaak meer dan 15.000 stappen bij elkaar op — zonder dat het voelt als sporten.',
-  'Het bruine kleurenpalet van sommige bezorgdiensten is bewust gekozen omdat het minder snel vuil oogt op een wagenpark dat de hele dag buiten staat.',
-  'Pakketbezorging bestond al in het oude Perzië: rond 500 v.Chr. reden koeriers via een estafettesysteem van postpunten om berichten razendsnel te verspreiden.',
-  'De term "last mile" (laatste kilometer) beschrijft het duurste en lastigste deel van de hele bezorgketen — precies het stuk dat jij dagelijks rijdt.',
-  'Nederland heeft een van de dichtste postcode-stelsels ter wereld: elke postcode dekt gemiddeld maar een handvol adressen, ideaal voor precieze navigatie.',
-  'Op de drukste bezorgdag van het jaar (meestal net na Sinterklaas of in de decemberweken) verdubbelt het pakketvolume in Nederland ten opzichte van een gewone week.',
-  'Bezorgbusjes met elektrische aandrijving zijn in de stad vaak sneller van deur tot deur, puur omdat optrekken en afremmen in de stop-and-go bezorging efficiënter verloopt.',
-  'Het woord "pakket" komt van het Franse "paquet", zelf weer afgeleid van het oudere "pack" — al eeuwenlang hetzelfde idee: spullen samen inpakken om te vervoeren.',
-  'Een goed geplande route kan het verschil maken tussen 60 en 90 stops op een dag — vandaar dat kleine optimalisaties in de volgorde zoveel schelen.',
-  'De eerste postzegel ter wereld, de Britse "Penny Black" uit 1840, maakte vooruitbetaalde bezorging voor het eerst mogelijk voor gewone mensen.',
-  'Chauffeurs die hun spiegels en camera vóór vertrek instellen besparen gemiddeld enkele seconden per stop op het hele traject bij elkaar — dat tikt aan.',
-  'In grote delen van Nederland is de bezorgdichtheid per vierkante kilometer hoger dan in bijna elk ander EU-land, dankzij de compacte steden en dorpen.',
-  'Het typische bezorgvoertuig legt op een drukke dag vaak meer haltes af dan een gemiddelde taxichauffeur ritten maakt in een hele week.',
-  'Barcodes op pakketten zijn ooit ontworpen naar het idee van de streepjescode op boodschappen — pas in de jaren 70 overgenomen door de vervoerswereld.',
-  'Rechtsaf slaan kost gemiddeld minder tijd en brandstof dan linksaf — een klein gegeven waar sommige routeplanners bewust rekening mee houden.',
-  'Nederland telt duizenden kilometers aan fietspaden die bezorgbusjes soms slimmer kunnen mijden dan de hoofdweg, puur omdat kruisingen daar drukker zijn.',
-  'Het gemiddelde pakket in Nederland reist tegenwoordig korter onderweg dan tien jaar geleden — vooral dankzij lokalere sorteercentra dichter bij de bezorger.',
-  'De uitdrukking "de laatste loodjes wegen het zwaarst" is toevallig ook letterlijk waar in bezorgland: de laatste paar stops kosten relatief de meeste tijd.',
-  'Een pakketje dat je vandaag bezorgt, heeft gemiddeld al drie tot vier verschillende vervoersmiddelen achter de rug: vliegtuig, vrachtwagen, sorteerband en tot slot jouw bus.',
-];
-function renderDailyFact() {
-  const el = $('factTicket');
-  if (!el) return;
-  const dayIdx = Math.floor(Date.now() / 86400000);
-  const fact = DAILY_FACTS[dayIdx % DAILY_FACTS.length];
-  const dateStr = new Date().toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' });
-  el.innerHTML = `<div class="ftLabel">${ic('package','sm')} Feitje van de dag</div>` +
-    `<div class="ftText">${fact}</div>` +
-    `<div class="ftEdge"><span>${dateStr}</span><span>#${String(dayIdx % 999).padStart(3, '0')}</span></div>`;
 }
 
 const PC_RE = /^\d{4}[A-Z]{2}$/;
@@ -969,14 +987,6 @@ async function osrmRoute(points, overview = 'full', withSteps = false, ms = 1800
   return j.routes[0]; // {geometry, legs[], duration, distance}
 }
 
-async function osrmTable(points) {
-  const cs = points.map(p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
-  const r = await fetchT(`https://router.project-osrm.org/table/v1/driving/${cs}?annotations=duration`, 20000);
-  if (!r.ok) throw new Error('OSRM table ' + r.status);
-  const j = await r.json();
-  if (j.code !== 'Ok') throw new Error('OSRM table: ' + j.code);
-  return j.durations;
-}
 
 /* ---------- ROUTE IN STUKKEN OPHALEN ----------
    Eén aanvraag met alle ~91 punten van een rit was te zwaar voor de gratis
@@ -1032,28 +1042,19 @@ async function osrmRouteChunked(points, overview, onProgress) {
 }
 
 /* ---------- KLEINE OPTIMALISATIE ----------
-   Twee losse stappen, allebei lokaal en klein — de DHL-tijdslot-volgorde
-   blijft de basis, dit fixt alleen aantoonbare omrij-fouten:
+   De DHL-volgorde blijft de basis. Alleen pakketten die aantoonbaar fout
+   staan worden verplaatst: .1/.2/.3-pakketten (geen tijdslot, staan puur
+   toevallig op hun plek in de PDF) en de 900-serie. Die worden losgekoppeld
+   en in rebuildRoute opnieuw ingevoegd op de geografisch beste plek
+   (bestInsertIndex), met een voorkeur voor de linkerkant van de rijrichting:
+   de bestuurder zit links, dus zo'n stop scheelt ongeveer 12 seconden.
 
-   1) Tussengevoegde .1/.2/.3-pakketten (zie parseLaadlijst) hebben geen
-      eigen tijdslot en staan puur toevallig op hun PDF-plek. Die worden
-      losgekoppeld en elders in `rebuildRoute` opnieuw ingevoegd op de
-      geografisch beste plek (bestInsertIndex) — een 0.1 mag best naast
-      een 45.1 belanden.
-
-   2) Hill-climbing op de resterende (wél getijdslotte) stops: verplaats of
-      wissel een stop max. 3 posities t.o.v. de oorspronkelijke volgorde,
-      alleen accepteren als de rijtijd aantoonbaar daalt. Nieuw t.o.v.
-      eerder: O(1) positie-opzoek i.p.v. indexOf per kandidaat (was traag
-      bij grotere ritten — vermoedelijk de reden dat dit sinds build 5 in de
-      praktijk nooit meer iets leek te doen), ook wissel-zetten (niet alleen
-      verplaatsen), en een voorkeur voor de linkerkant: in Nederland zit de
-      bestuurder links, dus een stop die zonder om te hoeven rijden "links"
-      van de rijlijn ligt is zo'n 12s sneller te doen dan eentje rechts. Die
-      voorkeur wordt als virtuele tijd meegewogen, bepaald met een
-      kruisproduct t.o.v. de rechte lijn tussen de buren van elke stop. */
-const LEFT_BONUS_SEC = 12;   // virtuele tijdwinst voor een linkerkant-stop
-const LEFT_BONUS_M = 90;     // zelfde omgerekend naar meters (voor bestInsertIndex, ±12s bij bezorgsnelheid)
+   De hill-climb die ook de gewone stops onderling herschikte is er in build
+   45 uit gegaan en in build 53 helemaal verwijderd (zie git-historie en
+   CLAUDE.md). Reden: die woog op hemelsbrede afstand, en dat is precies de
+   maat die eenrichtingswegen, water en spoor negeert. Opnieuw aanzetten kan
+   pas met een echte routeserver die met rijtijden rekent. */
+const LEFT_BONUS_M = 90;     // linkerkant-voorkeur in meters, ongeveer 12s bij bezorgsnelheid
 
 function isFreeSeq(s) {
   // .1/.2/.3-pakketten: geen eigen tijdslot, dus vrij te verplaatsen
@@ -1067,47 +1068,6 @@ function sideSign(prev, cur, next) {
   const ax = prev.lon * kx, ay = prev.lat, bx = next.lon * kx, by = next.lat;
   const px = cur.lon * kx, py = cur.lat;
   return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
-}
-function tourCost(order, M, pts) {
-  let t = 0;
-  for (let i = 0; i < order.length - 1; i++) t += M[order[i]][order[i + 1]];
-  for (let i = 1; i < order.length - 1; i++) {
-    if (sideSign(pts[order[i - 1]], pts[order[i]], pts[order[i + 1]]) < 0) t += LEFT_BONUS_SEC;
-  }
-  return t;
-}
-function optimizeOrder(n, M, pts, maxShift = 3) {
-  let order = Array.from({ length: n }, (_, i) => i);
-  let best = tourCost(order, M, pts), improved = true, guard = 0;
-  const posOf = cand => { const p = new Array(n); cand.forEach((v, idx) => p[v] = idx); return p; };
-  const withinShift = p => { for (let k = 1; k < n; k++) if (Math.abs(p[k] - k) > maxShift) return false; return true; };
-  while (improved && guard++ < 40) {
-    improved = false;
-    for (let i = 1; i < n; i++) { // index 0 = startpunt (huidige positie), blijft vast
-      const lo = Math.max(1, i - maxShift), hi = Math.min(n - 1, i + maxShift);
-      for (let j = lo; j <= hi; j++) {
-        if (i === j) continue;
-        // 1) verplaatsen
-        let cand = order.slice();
-        const [v] = cand.splice(i, 1);
-        cand.splice(j, 0, v);
-        let p = posOf(cand);
-        if (withinShift(p)) {
-          const d = tourCost(cand, M, pts);
-          if (d < best - 3) { order = cand; best = d; improved = true; continue; }
-        }
-        // 2) wisselen
-        cand = order.slice();
-        [cand[i], cand[j]] = [cand[j], cand[i]];
-        p = posOf(cand);
-        if (withinShift(p)) {
-          const d = tourCost(cand, M, pts);
-          if (d < best - 3) { order = cand; best = d; improved = true; }
-        }
-      }
-    }
-  }
-  return { order, dur: best };
 }
 
 /* ---------- SCHERMEN & PERSISTENTIE ---------- */
@@ -1195,7 +1155,7 @@ const DROP_DEFAULT = $('drop').innerHTML;
 $('file').addEventListener('change', async e => {
   const f = e.target.files[0];
   if (!f) return;
-  $('drop').innerHTML = ic('loader','spin') + 'PDF wordt gelezen...';
+  $('drop').innerHTML = ic('loader','spin') + 'Laadlijst lezen';
   try {
     const buf = await f.arrayBuffer();
     const doc = await pdfjsLib.getDocument({ data: buf }).promise;
@@ -1205,12 +1165,12 @@ $('file').addEventListener('change', async e => {
       pages.push(tc.items.map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5] })));
     }
     state.rides = parseLaadlijst(pages);
-    if (!state.rides.length) throw new Error('Geen ritten gevonden in deze PDF.');
+    if (!state.rides.length) throw new Error('Geen ritten gevonden in dit bestand.');
     $('ridesSub').textContent = `${state.rides.length} ritten · ${state.rides[0].datum}`;
     renderRides();
     show('scr-rides');
   } catch (err) {
-    alert('PDF lezen mislukt: ' + err.message);
+    alert('Laadlijst lezen mislukt. ' + err.message);
   }
   $('drop').innerHTML = DROP_DEFAULT;
   e.target.value = '';
@@ -1231,12 +1191,14 @@ function renderRides() {
     const uniqueAddr = new Set(pkgStops.map(s => s.postcode + '|' + s.huisnr + '|' + (s.toevoeging || '')));
     const numStops = uniqueAddr.size + afhStops.length;
     const numPkgs = r.stops.length;
-    div.innerHTML = `<div><div class="rno">Rit ${r.rit}</div>
-      <div class="rname">${r.bezorger}${r.bezorgerId ? ' (' + r.bezorgerId + ')' : ''}</div>
-      <div class="rmeta">${numStops} stops · ${numPkgs} pakket${numPkgs !== 1 ? 'ten' : ''}</div></div><div class="arrow">${ic('chevronRight')}</div>`;
+    div.innerHTML = `<div class="rno">${r.rit}</div>
+      <div style="flex:1;min-width:0">
+        <div class="rname">${r.bezorger || 'Onbekende chauffeur'}</div>
+        <div class="rmeta">${numStops} stops · ${numPkgs} pakket${numPkgs !== 1 ? 'ten' : ''}</div>
+      </div><div class="arrow">${ic('chevronRight')}</div>`;
     list.appendChild(div);
   });
-  if (!list.children.length) list.innerHTML = '<div class="card">Geen rit gevonden.</div>';
+  if (!list.children.length) list.innerHTML = '<div class="hint">Geen rit gevonden.</div>';
 }
 
 async function chooseRide(i) {
@@ -1266,13 +1228,13 @@ async function chooseRide(i) {
   // 1. geocoderen
   const failed = await geocodeAll(state.stops, (d, t) => {
     $('loadbar').style.width = Math.round(d / t * 80) + '%';
-    $('loadmsg').textContent = `Adressen opzoeken... ${d}/${t}`;
+    $('loadmsg').textContent = `Adressen opzoeken ${d}/${t}`;
   });
   if (failed.length) {
     $('geoWarn').style.display = 'block';
-    $('geoWarn').innerHTML = `<b>${ic('alert','sm')} ${failed.length} adres(sen) niet gevonden</b><br>` +
-      failed.map(s => `${s.street} ${s.huisnr}, ${s.postcode}`).join('<br>') +
-      '<br><small>Deze stops staan wel in de lijst, maar zonder kaartpositie.</small>';
+    $('geoWarn').innerHTML = `<div style="font-weight:500;margin-bottom:4px">${ic('alert','sm')} ${failed.length} ${failed.length === 1 ? 'adres' : 'adressen'} niet gevonden</div>` +
+      '<div class="hint" style="margin:0">' + failed.map(s => `${s.street} ${s.huisnr}, ${s.postcode}`).join('<br>') +
+      '<br>Deze stops staan wel in je lijst, maar zonder plek op de kaart.</div>';
   }
   depotArrived = false;
   await ensureDepot();
@@ -1286,9 +1248,9 @@ async function chooseRide(i) {
   if (ride.bezorgerId) loadDriverProfile(ride.bezorgerId);
   // 2. 900-pakketten (overloop, geen eigen plek in de planning) slim inplannen
   const nOvf = insertOverflowStops();
-  if (nOvf) $('loadmsg').textContent = `${nOvf} extra pakket(ten) (900-serie) ingepland...`;
+  if (nOvf) $('loadmsg').textContent = `${nOvf} pakket${nOvf === 1 ? '' : 'ten'} uit de 900-serie ingepland`;
   // 3. optimalisatie + route
-  $('loadmsg').textContent = 'Route berekenen...';
+  $('loadmsg').textContent = 'Route berekenen';
   await rebuildRoute(true);
   $('loadbar').style.width = '100%';
   persist();
@@ -1301,31 +1263,29 @@ function showRidePreview() {
   const real = state.stops.filter(s => s.lat && !s.isDepot);
   const numStops = real.length;
   const numPkgs = real.reduce((n, s) => n + (s.seqs ? s.seqs.length : 1), 0);
+  const afhaal = real.filter(s => s.afhaal).length;
   // Bij 0 is de route niet gelukt (server onbereikbaar) — dan een streepje
   // tonen i.p.v. een keihard "0,0", want dat leest als "deze rit is 0 km".
   // Kon een deel van de route niet opgehaald worden, dan staat er een "±"
   // voor: die waarde is dan deels geschat i.p.v. via de echte weg gemeten.
   const bijBenadering = state.routeEstimated ? '±' : '';
-  const km = state.routeDist
-    ? bijBenadering + (state.routeDist / 1000).toFixed(1).replace('.', ',')
-    : '—';
+  const km = state.routeDist ? bijBenadering + nl(state.routeDist / 1000) + ' km' : 'km onbekend';
   const totalSec = state.legInfo.length ? state.legInfo[state.legInfo.length - 1].cumDur : 0;
-  const h = Math.floor(totalSec / 3600), m = Math.round((totalSec % 3600) / 60);
-  const durStr = totalSec
-    ? bijBenadering + (h > 0 ? `${h}u ${m}min` : `${m} min`)
-    : '—';
+  const durStr = totalSec ? bijBenadering + fmtDur(totalSec) : '';
   $('previewSub').textContent = `Rit ${ride.rit} · ${ride.bezorger}`;
   $('previewStats').innerHTML =
-    `<div class="pstat"><div class="pv">${numStops}</div><div class="pl">Stops</div></div>` +
-    `<div class="pstat"><div class="pv">${numPkgs}</div><div class="pl">Pakketten</div></div>` +
-    `<div class="pstat"><div class="pv">${km}</div><div class="pl">Km</div></div>` +
-    `<div class="pstat"><div class="pv">${durStr}</div><div class="pl">Rijtijd</div></div>` +
-    `<div class="pstat"><div class="pv">${ride.datum || '—'}</div><div class="pl">Datum</div></div>` +
-    `<div class="pstat"><div class="pv">${ride.bezorgerId || '—'}</div><div class="pl">Bezorger</div></div>`;
+    `<div class="pLead"><span class="pv">${numStops}</span><span class="pu">stops</span>` +
+    `<span class="psep"></span><span class="pt">${km}${durStr ? ' · ' + durStr : ''}</span></div>` +
+    `<div class="pGrid">` +
+    `<div class="pRow"><span class="pl">Pakketten</span><span class="pv">${numPkgs}</span></div>` +
+    `<div class="pRow"><span class="pl">Afhaalopdrachten</span><span class="pv">${afhaal}</span></div>` +
+    `<div class="pRow"><span class="pl">Datum</span><span class="pv">${ride.datum || '—'}</span></div>` +
+    `<div class="pRow"><span class="pl">Bezorger</span><span class="pv">${ride.bezorgerId || '—'}</span></div>` +
+    `</div>`;
   const failed = state.stops.filter(s => !s.lat && !s.isDepot);
   if (failed.length) {
     $('previewWarn').style.display = 'block';
-    $('previewWarn').innerHTML = `<b>${ic('alert', 'sm')} ${failed.length} adres(sen) niet gevonden</b><br><small>Deze stops staan wel in de lijst, maar zonder kaartpositie.</small>`;
+    $('previewWarn').innerHTML = `<div style="font-weight:500;margin-bottom:4px">${ic('alert','sm')} ${failed.length} ${failed.length === 1 ? 'adres' : 'adressen'} niet gevonden</div><div class="hint" style="margin:0">Deze stops staan wel in je lijst, maar zonder plek op de kaart.</div>`;
   } else {
     $('previewWarn').style.display = 'none';
   }
@@ -1431,7 +1391,7 @@ async function rebuildRoute(allowOptimize) {
         allowOptimize ? 'simplified' : 'false',
         (klaar, totaal) => {
           if (allowOptimize && $('loadmsg')) {
-            $('loadmsg').textContent = `Route berekenen... ${klaar}/${totaal}`;
+            $('loadmsg').textContent = `Route berekenen ${klaar}/${totaal}`;
             $('loadbar').style.width = (80 + Math.round(klaar / totaal * 20)) + '%';
           }
         }
@@ -1455,13 +1415,6 @@ async function rebuildRoute(allowOptimize) {
         const legDist = leg ? leg.distance : 0;
         cum += legDur;
         state.legInfo.push({ stop: pend2[i], cumDur: cum, legDur, legDist });
-      }
-      // Links/rechts-badge per stop, o.b.v. de uiteindelijke volgorde
-      // (dezelfde kruisproduct-methode als de optimalisatie zelf gebruikt)
-      for (let i = 0; i < pend2.length; i++) {
-        const prev = i > 0 ? pend2[i - 1] : (start[0] || null);
-        const next = pend2[i + 1];
-        pend2[i].approachSide = (prev && next) ? (sideSign(prev, pend2[i], next) < 0 ? 'right' : 'left') : null;
       }
     }
   } catch (e) {
@@ -1707,7 +1660,7 @@ function drawStops() {
     const el = document.createElement('div');
     if (s.isDepot) {
       const size = isCur ? 44 : 36;
-      el.innerHTML = `<div class="mk ${isCur ? 'current' : s.status}" style="width:${size}px;height:${size}px;background:#10141a;font-size:17px">${s.status === 'done' ? ic('check') : ic('home')}</div>`;
+      el.innerHTML = `<div class="mk ${isCur ? 'current' : s.status}" style="width:${size}px;height:${size}px">${s.status === 'done' ? ic('check') : ic('home')}</div>`;
     } else {
       const cls = (isCur ? 'current' : s.status) + (ooo.has(s) ? ' ooo' : '') + (s.steeg ? ' steeg' : (s.seqs ? ' multi' : ''));
       const size = isCur ? 44 : 30;
@@ -1931,7 +1884,7 @@ function onPos(p) {
     const gpsImg = new Image();
     gpsImg.src = 'gps-icon.png';
     gpsImg.onload = () => { el.innerHTML = '<img src="gps-icon.png" style="width:38px;height:38px;display:block">'; };
-    gpsImg.onerror = () => { el.innerHTML = '<svg viewBox="0 0 24 24" style="width:32px;height:32px"><path fill="#d40511" d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>'; };
+    gpsImg.onerror = () => { el.innerHTML = '<svg viewBox="0 0 24 24" style="width:32px;height:32px"><path fill="#d40511" stroke="#fff" stroke-width="1.2" d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>'; };
     gpsMarker = new maplibregl.Marker({ element: el, anchor: 'center', rotationAlignment: 'map', rotation: 0 })
       .setLngLat([lastPos.lon, lastPos.lat]).addTo(map);
     interpFrom = null; interpCur = null; dispHeading = null;
@@ -2293,7 +2246,7 @@ function renderSpeedGraph() {
   if (!svg) return;
   const pts = speedGraphSamples();
   if (pts.length < 2) {
-    svg.innerHTML = '<text x="150" y="74" text-anchor="middle" font-size="13" fill="var(--text-soft)">Nog te weinig data — begin met rijden</text>';
+    svg.innerHTML = '<text x="150" y="74" text-anchor="middle" font-size="13" fill="var(--text-2)">Nog te weinig metingen</text>';
     $('spdGraphReadout').textContent = pts.length ? Math.round(pts[pts.length - 1].kmh) + ' km/u' : '—';
     spdGraphState = null;
     return;
@@ -2307,10 +2260,10 @@ function renderSpeedGraph() {
   const last = pts[pts.length - 1];
   const area = path + ` L${x(last.t).toFixed(1)},${(H - PAD).toFixed(1)} L${x(pts[0].t).toFixed(1)},${(H - PAD).toFixed(1)} Z`;
   svg.innerHTML =
-    `<path d="${area}" fill="var(--blue)" fill-opacity="0.12" stroke="none"></path>` +
-    `<path d="${path}" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></path>` +
-    `<line id="spdCursorLine" x1="${x(last.t).toFixed(1)}" y1="${PAD}" x2="${x(last.t).toFixed(1)}" y2="${(H - PAD).toFixed(1)}" stroke="var(--text-soft)" stroke-width="1" stroke-dasharray="3,3" style="display:none"></line>` +
-    `<circle id="spdCursorDot" cx="${x(last.t).toFixed(1)}" cy="${y(last.kmh).toFixed(1)}" r="4.5" fill="var(--blue)" stroke="#fff" stroke-width="1.5"></circle>`;
+    `<path d="${area}" fill="var(--brand)" fill-opacity="0.12" stroke="none"></path>` +
+    `<path d="${path}" fill="none" stroke="var(--brand)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></path>` +
+    `<line id="spdCursorLine" x1="${x(last.t).toFixed(1)}" y1="${PAD}" x2="${x(last.t).toFixed(1)}" y2="${(H - PAD).toFixed(1)}" stroke="var(--text-2)" stroke-width="1" stroke-dasharray="3,3" style="display:none"></line>` +
+    `<circle id="spdCursorDot" cx="${x(last.t).toFixed(1)}" cy="${y(last.kmh).toFixed(1)}" r="4.5" fill="var(--brand)" stroke="#fff" stroke-width="1.5"></circle>`;
   $('spdGraphReadout').textContent = Math.round(last.kmh) + ' km/u nu';
   spdGraphState = { pts, from, W, H, PAD, maxV };
 }
@@ -2594,21 +2547,22 @@ function _doShowArrivePop(s) {
   $('apNum').textContent = hnr;
   $('apStreet').textContent = s.street + ' · ' + s.city;
   if (s.steeg) {
-    $('apPkg').innerHTML = `${ic('walk')} STEEG · PAK PAKKETTEN<br><b>NR ${seqLabel(s)}</b><br><small style="font-weight:400">Hier ook: ${s.steegOther}</small>`;
+    $('apPkg').innerHTML = `${ic('walk','sm')} Steeg, pak nr <b>${seqLabel(s)}</b><br>Hier ook ${s.steegOther}`;
     $('arrivePop').classList.remove('warn');
   } else if (warn) {
     const mps = minPendingSeq();
-    const hint = mpsHintFor(mps, s) ? '<br>Niet nr ' + mps + '!' : '';
-    $('apPkg').innerHTML = `${ic('alert')} PAK ${s.seqs ? 'PAKKETTEN' : 'PAKKET'}<br><b>NR ${seqLabel(s)}</b>${nseq(s) >= 900 ? '<br><small>900-SERIE</small>' : ''}<br><small style="font-weight:400">${s.sender || ''}${hint}</small>`;
+    const hint = mpsHintFor(mps, s) ? `<br>Dus niet nr <b>${mps}</b>` : '';
+    $('apPkg').innerHTML = `${ic('alert','sm')} Pak ${s.seqs ? 'de pakketten' : 'pakket'} nr <b>${seqLabel(s)}</b>${nseq(s) >= 900 ? ' uit de 900-serie' : ''}` +
+      (s.sender ? '<br>' + s.sender : '') + hint;
     $('arrivePop').classList.add('warn');
   } else if (s.afhaal) {
-    $('apPkg').innerHTML = `${ic('pickup')} AFHAALOPDRACHT<br><small style="font-weight:400">Pakket meenemen van klant</small>`;
+    $('apPkg').innerHTML = `${ic('pickup','sm')} Afhaalopdracht<br>Pakket meenemen van de klant`;
     $('arrivePop').classList.remove('warn');
   } else {
     const pLabel = s.seqs
-      ? `${ic('package')} Pakketten nr ${s.seqs.join(' & ')}`
-      : (typeof s.seq === 'number' ? `${ic('package')} Pakket nr ${s.seq}` : '');
-    const sLabel = s.sender ? `<small style="font-weight:400;color:var(--text-soft)">${s.sender}</small>` : '';
+      ? `${ic('package','sm')} Pakketten nr <b>${s.seqs.join(' en ')}</b>`
+      : (typeof s.seq === 'number' ? `${ic('package','sm')} Pakket nr <b>${s.seq}</b>` : '');
+    const sLabel = s.sender ? `<span style="color:var(--text-2)">${s.sender}</span>` : '';
     $('apPkg').innerHTML = pLabel + (pLabel && sLabel ? '<br>' : '') + sLabel;
     $('arrivePop').classList.remove('warn');
   }
@@ -2626,10 +2580,9 @@ function showNotesPop(s, noteText) {
     const idx = noteText.indexOf('|');
     title = noteText.substring(0, idx); detail = noteText.substring(idx + 1);
   } else { title = noteText; detail = ''; }
-  const emojiMatch = title.match(/^(\S+)\s*(.*)/);
   $('notesIcon').innerHTML = ic(noteIconName(title));
-  $('notesTitle').textContent = emojiMatch ? emojiMatch[2].trim() : title;
-  $('notesText').textContent = detail || 'Let op bij dit adres!';
+  $('notesTitle').textContent = stripEmoji(title);
+  $('notesText').textContent = detail || 'Let op bij dit adres';
   // Pakketnummer tonen
   const pkgTxt = (s && !s.isDepot && nseq(s) !== Infinity) ? pkgLabel(s) : '';
   $('notesPkg').innerHTML = pkgTxt ? ic('package') + ' ' + pkgTxt : '';
@@ -2676,28 +2629,27 @@ function hideArrivePop() {
 function updatePkgWarn() {
   const cur = currentStop();
   const el = $('pkgWarn');
-  let html = null, bg = '#10141a', fg = 'var(--accent)';
+  let html = null, cls = '';
   if (cur) {
     const mps = minPendingSeq();
     if (cur.steeg) {
-      html = `${ic('walk')} STEEG · PAK PAKKETTEN NR ${seqLabel(cur)} · hier ook: ${cur.steegOther}`;
-      bg = 'var(--green)'; fg = '#fff';
+      html = `${ic('walk')} Steeg, pak nr <b>${seqLabel(cur)}</b> · hier ook ${cur.steegOther}`;
+      cls = 'steeg';
     } else if (nseq(cur) !== Infinity && nseq(cur) !== mps) {
       const hint = mpsHintFor(mps, cur);
-      html = `${ic('package')} PAK ${cur.seqs ? 'PAKKETTEN' : 'PAKKET'} NR ${seqLabel(cur)}` +
-        (nseq(cur) >= 900 ? ' (900-SERIE)' : '') + (cur.sender ? ` (${cur.sender})` : '') +
-        (hint ? ` — niet nr ${mps}` : '');
+      html = `${ic('package')} Pak ${cur.seqs ? 'de pakketten' : 'pakket'} nr <b>${seqLabel(cur)}</b>` +
+        (nseq(cur) >= 900 ? ' uit de 900-serie' : '') + (cur.sender ? ` · ${cur.sender}` : '') +
+        (hint ? ` · dus niet nr <b>${mps}</b>` : '');
+      if (hint) cls = 'warn';
     } else if (cur.seqs) {
-      html = `${ic('package')} ${cur.seqs.length} PAKKETTEN OP DIT ADRES · NR ${seqLabel(cur)}`;
-      bg = 'var(--accent)'; fg = '#10141a';
+      html = `${ic('package')} ${cur.seqs.length} pakketten op dit adres · nr <b>${seqLabel(cur)}</b>`;
     } else if (cur.afhaal) {
-      html = `${ic('pickup')} AFHAALOPDRACHT · pakket meenemen van de klant`;
-      bg = 'var(--accent)'; fg = '#10141a';
+      html = `${ic('pickup')} Afhaalopdracht · pakket meenemen van de klant`;
     }
   }
   if (html) {
     el.innerHTML = html;
-    el.style.background = bg; el.style.color = fg;
+    el.className = cls;
     el.style.display = 'block';
     el.style.top = $('navTop').offsetHeight + 'px';
   } else el.style.display = 'none';
@@ -2784,9 +2736,9 @@ function updateFabCenter() {
   const icon = $('fabCenterIcon');
   const lbl = $('fabCenterLabel');
   btn.classList.remove('mode-heading','mode-north','mode-free');
-  if (trackMode === 'heading') { icon.innerHTML = ic('compass'); lbl.textContent = 'HEADING'; btn.classList.add('mode-heading'); }
-  else if (trackMode === 'north') { icon.innerHTML = ic('arrowUp'); lbl.textContent = 'NOORD'; btn.classList.add('mode-north'); }
-  else { icon.innerHTML = ic('move'); lbl.textContent = 'VRIJ'; btn.classList.add('mode-free'); }
+  if (trackMode === 'heading') { icon.innerHTML = ic('compass'); lbl.textContent = 'Koers'; btn.classList.add('mode-heading'); }
+  else if (trackMode === 'north') { icon.innerHTML = ic('arrowUp'); lbl.textContent = 'Noord'; btn.classList.add('mode-north'); }
+  else { icon.innerHTML = ic('move'); lbl.textContent = 'Vrij'; btn.classList.add('mode-free'); }
 }
 
 let beepCtx = null;
@@ -2819,6 +2771,12 @@ function fmtTurnDist(d) {
   if (d >= 200)  return (Math.round(d / 50) * 50) + ' m';
   return (Math.round(d / 25) * 25) + ' m';
 }
+/* Eén notatie voor alles wat een tijdsduur is: 6u 25m, of 48m onder het uur. */
+function fmtDur(sec) {
+  const m = Math.round(sec / 60);
+  return m >= 60 ? `${Math.floor(m / 60)}u ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
+}
+function nl(n, dec = 1) { return n.toFixed(dec).replace('.', ','); }
 function fmtEta(sec) {
   const t = new Date(sec * 1000);
   return t.getUTCHours() ? `${t.getUTCHours()}u${String(t.getUTCMinutes()).padStart(2,'0')}` : `${t.getUTCMinutes()} min`;
@@ -2829,7 +2787,7 @@ function updateNavCard() {
   const total = state.stops.length;
   const done = state.stops.filter(s => s.status !== 'pending').length;
   if (!cur) {
-    $('navStreet').innerHTML = ic('party') + ' Rit voltooid!';
+    $('navStreet').textContent = 'Rit afgerond';
     $('navMeta').textContent = `${total} stops afgerond`;
     $('navDist').firstChild.textContent = '—';
     $('navEta').textContent = '';
@@ -2848,7 +2806,7 @@ function updateNavCard() {
     return;
   }
   if (cur.isDepot) {
-    $('navStreet').innerHTML = ic('home') + ' Terug naar depot';
+    $('navStreet').innerHTML = ic('home') + ' Terug naar het depot';
     $('navMeta').textContent = cur.street;
     const liDep = state.legInfo.find(l => l.stop === cur);
     $('navEta').textContent = liDep ? fmtEta(liDep.cumDur) : '';
@@ -2861,12 +2819,12 @@ function updateNavCard() {
   $('navStreet').textContent = `${cur.street} ${cur.huisnr}${cur.toevoeging ? ' ' + cur.toevoeging.replace(/^-/, '') : ''}`;
   const last = state.legInfo[state.legInfo.length - 1];
   const metaFull = `Stop ${done + 1}/${total} · ${cur.postcode} ${cur.city} · slot ${cur.window}` +
-    (cur.steeg ? ' · STEEG +' + cur.steegOther : '') +
-    (cur.afhaal ? ' · AFHAAL' : '') +
-    (state.routeDist ? ` · ${(state.routeDist / 1000).toFixed(1)} km route` : '') +
+    (cur.steeg ? ' · steeg met ' + cur.steegOther : '') +
+    (cur.afhaal ? ' · afhaalopdracht' : '') +
+    (state.routeDist ? ` · ${nl(state.routeDist / 1000)} km route` : '') +
     (last ? ` · klaar ±${new Date(Date.now() + last.cumDur * 1000).toTimeString().slice(0, 5)}` : '') +
     (state.optSaving ? ` · opt. -${state.optSaving} min` : '');
-  const metaCompact = `Stop ${done + 1}/${total}` + (cur.steeg ? ' · STEEG' : '') + (cur.afhaal ? ' · AFHAAL' : '');
+  const metaCompact = `Stop ${done + 1}/${total}` + (cur.steeg ? ' · steeg' : '') + (cur.afhaal ? ' · afhaal' : '');
   $('navMeta').dataset.full = metaFull;
   $('navMeta').textContent = navExpanded ? metaFull : metaCompact;
   const li = state.legInfo.find(l => l.stop === cur);
@@ -2879,7 +2837,7 @@ function updateNavCard() {
   if (pendList[2] && window.innerWidth >= 700) nxt.push(fmtN(pendList[2]));
   if (nxt.length && navExpanded) {
     $('nextRow').style.display = 'block';
-    $('nextRow').textContent = 'Daarna: ' + nxt.join('   →   ');
+    $('nextRow').textContent = 'Daarna ' + nxt.join(' · ');
   } else $('nextRow').style.display = 'none';
   updateTurnRow();
   updatePkgWarn();
@@ -2899,29 +2857,25 @@ function showRideComplete() {
   const durMs = rideStartTime ? Date.now() - rideStartTime : 0;
   const durH = Math.floor(durMs / 3600000);
   const durM = Math.floor((durMs % 3600000) / 60000);
-  const durStr = durH > 0 ? `${durH}u ${durM} min` : `${durM} min`;
-  const sph = durMs > 60000 ? (done / (durMs / 3600000)).toFixed(1) : '—';
-  const perStop = (done > 0 && durMs > 60000) ? Math.round(durMs / 60000 / done) + ' min' : '—';
+  const durStr = durH > 0 ? `${durH}u ${String(durM).padStart(2, '0')}m` : `${durM}m`;
+  const sph = durMs > 60000 ? nl(done / (durMs / 3600000)) : '—';
+  const perStop = (done > 0 && durMs > 60000) ? Math.round(durMs / 60000 / done) + 'm' : '—';
   const eindTijd = new Date().toTimeString().slice(0, 5);
   const el = $('rideCompleteScreen');
   if (!el) return;
-  const stat = (val, lbl) => `<div style="background:rgba(255,255,255,.2);border-radius:8px;border:1.5px solid rgba(255,255,255,.4);padding:14px 10px"><div style="font-size:32px;font-weight:900;color:#fff;line-height:1;font-family:var(--font-mono)">${val}</div><div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:rgba(255,255,255,.8);margin-top:5px">${lbl}</div></div>`;
+  const ride = state.rides && state.rides[state.rideIdx];
+  const row = (lbl, val) => `<div class="rcRow"><span class="stat-l">${lbl}</span><span class="stat-v">${val}</span></div>`;
   el.innerHTML =
-    '<div class="rcInner" style="padding:calc(env(safe-area-inset-top)+24px) 20px calc(env(safe-area-inset-bottom)+30px);max-width:480px;margin:0 auto;text-align:center">' +
-    '<div style="margin-bottom:10px;color:#fff">' + ic('party','big') + '</div>' +
-    '<div style="font-size:11px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:#f0d9a8;margin-bottom:6px">Rit afgerond</div>' +
-    '<h2 style="margin:0 0 4px;font-size:30px;color:#fff;font-weight:900">Rit voltooid!</h2>' +
-    '<p style="color:rgba(255,255,255,.75);margin:0 0 24px;font-size:16px">Goed werk vandaag!</p>' +
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">' +
-    stat(done, 'stops afgerond') +
-    stat(pkgs, 'pakketten bezorgd') +
-    stat(durStr, 'rijtijd') +
-    stat(sph, 'stops per uur') +
-    stat(perStop, 'gem. per stop') +
-    stat(eindTijd, 'klaar om') +
-    '</div>' +
-    (skipped > 0 ? `<div style="background:rgba(255,200,0,.25);border-radius:10px;padding:10px 14px;margin-bottom:16px;color:#fff;font-size:14px">${ic('alert','sm')} ${skipped} stop(s) overgeslagen</div>` : '') +
-    '<button onclick="$(\'rideCompleteScreen\').style.display=\'none\'" style="width:100%;background:#fff;color:#d40511;border:none;border-radius:12px;font-size:18px;font-weight:800;padding:16px;cursor:pointer">Sluiten</button>' +
+    '<div class="rcInner">' +
+    `<div class="rcLead">${ride ? 'Rit ' + ride.rit + (ride.datum ? ' · ' + ride.datum : '') : 'Vandaag'}</div>` +
+    '<h2 class="rcTitle">Rit afgerond</h2>' +
+    `<div class="rcMain"><span class="stat-v">${done}</span><span class="stat-l">stops · ${pkgs} pakketten</span></div>` +
+    row('Rijtijd', durStr) +
+    row('Stops per uur', sph) +
+    row('Gemiddeld per stop', perStop) +
+    row('Klaar om', eindTijd) +
+    (skipped > 0 ? `<div class="rcNote">${ic('alert','sm')} ${skipped} stop${skipped === 1 ? '' : 's'} overgeslagen</div>` : '') +
+    '<button class="btn grey" style="margin-top:24px" onclick="$(\'rideCompleteScreen\').style.display=\'none\'">Sluiten</button>' +
     '</div>';
   el.style.display = 'block';
 }
@@ -2962,7 +2916,7 @@ async function afterStopChange(reroute) {
 function completeCurrent() { const c = currentStop(); if (c) { c.status = 'done'; afterStopChange(true); } }
 function skipCurrent() { const c = currentStop(); if (c) { c.status = 'skipped'; afterStopChange(true); } }
 function endRide() {
-  if (!confirm('Rit beëindigen? De voortgang wordt gewist.')) return;
+  if (!confirm('Rit beëindigen? Je voortgang wordt gewist.')) return;
   localStorage.removeItem(LS);
   closePanel('panel-settings');
   if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
@@ -2975,7 +2929,7 @@ function renderStopList() {
   const list = $('stopList'); list.innerHTML = '';
   const cur = currentStop();
   const remaining = state.stops.filter(s => s.status === 'pending').length;
-  $('stopsTitle').innerHTML = `Stops <span class="badge orange">${remaining} te gaan</span>`;
+  $('stopsTitle').innerHTML = `Stops <span class="badge">${remaining} te gaan</span>`;
   state.stops.forEach((s, i) => {
     const row = document.createElement('div');
     row.className = 'stop-row ' + s.status + (s === cur ? ' current' : '') + (s.seqs && !s.steeg ? ' multi' : '');
@@ -2983,10 +2937,10 @@ function renderStopList() {
     row.dataset.pending = s.status === 'pending' ? '1' : '0';
     const li = state.legInfo.find(l => l.stop === s);
     const hasNote = hasAnyNote(s);
-    const handle = s.status === 'pending' ? `<div class="drag-handle" title="Sleep om te verplaatsen">${ic('move')}</div>` : '';
+    const handle = s.status === 'pending' ? `<div class="drag-handle" title="Sleep om te verplaatsen">${ic('grip')}</div>` : '';
     row.innerHTML = handle + `<div class="num">${s.status === 'done' ? ic('check') : s.status === 'skipped' ? ic('skip') : s.seq}</div>
       <div class="info"><div class="a1">${s.street} ${s.huisnr}${s.toevoeging ? ' ' + s.toevoeging.replace(/^-/, '') : ''}${hasNote ? '<span class="note-dot" title="Melding aanwezig"></span>' : ''}</div>
-      <div class="a2">${s.steeg ? ic('walk','sm') + ' steeg (ook ' + s.steegOther + ') · ' : ''}${s.seqs ? ic('package','sm') + ' ' + s.seqs.length + ' pakketten (nr ' + seqLabel(s) + ') · ' : ''}${s.postcode} ${s.city}${s.afhaal ? ' · ' + ic('package','sm') + ' AFHAAL' : ''}${s.sender ? ' · ' + s.sender : ''}${s.lat ? '' : ' · ' + ic('alert','sm') + ' geen positie'}</div></div>
+      <div class="a2">${s.postcode} ${s.city}${s.seqs ? ' · ' + s.seqs.length + ' pakketten, nr ' + seqLabel(s) : ''}${s.steeg ? ' · ' + ic('walk','sm') + ' steeg met ' + s.steegOther : ''}${s.afhaal ? ' · afhaal' : ''}${s.sender ? ' · ' + s.sender : ''}${s.lat ? '' : ' · ' + ic('alert','sm') + ' geen positie'}</div></div>
       <div class="eta">${s.status === 'pending' && li ? fmtEta(li.cumDur).replace('aank. ', '') : ''}</div>`;
     row.onclick = () => { if (justDraggedStops) return; openStopMenu(i); };
     if (s.status === 'pending') {
@@ -3175,12 +3129,12 @@ async function runAddSearch(q) {
     if (seq !== addSearchSeq) return;
     renderAddSearch(docs);
   } catch (e) {
-    if (seq === addSearchSeq) $('addSearchResults').innerHTML = '<div style="padding:10px;color:var(--text-soft);font-size:14px">Zoeken mislukt — geen verbinding?</div>';
+    if (seq === addSearchSeq) $('addSearchResults').innerHTML = '<div class="hint" style="padding:8px">Zoeken mislukt, controleer je verbinding</div>';
   }
 }
 function renderAddSearch(docs) {
   const box = $('addSearchResults');
-  if (!docs.length) { box.innerHTML = '<div style="padding:10px;color:var(--text-soft);font-size:14px">Geen adres gevonden.</div>'; return; }
+  if (!docs.length) { box.innerHTML = '<div class="hint" style="padding:8px">Geen adres gevonden.</div>'; return; }
   box.innerHTML = '';
   docs.forEach(d => {
     const pc = (d.postcode || '').toUpperCase();
@@ -3201,8 +3155,8 @@ function pickAddSearch(pc, nr) {
 }
 
 /* ---------- INSTELLINGEN ---------- */
-function setRadius(v) { state.settings.radius = +v; $('radVal').textContent = v; persist(); saveDriverProfileSoon(); }
-function setNotifyDist(v) { state.settings.notifyDist = +v; $('notifyVal').textContent = v; persist(); saveDriverProfileSoon(); }
+function setRadius(v) { state.settings.radius = +v; $('radVal').textContent = v + ' m'; persist(); saveDriverProfileSoon(); }
+function setNotifyDist(v) { state.settings.notifyDist = +v; $('notifyVal').textContent = v + ' m'; persist(); saveDriverProfileSoon(); }
 /* De GPS-kalibratiebalk (setGpsOffset/openGpsCalib/closeGpsCalib) is
    verwijderd: de bijbehorende HTML bestond niet meer, dus die functies
    verwezen naar elementen die er niet zijn en werden nergens aangeroepen.
@@ -3219,8 +3173,8 @@ function syncSettingsUI() {
   if (!state.settings.depot) state.settings.depot = { label: 'Wattstraat 3, Raalte', lat: null, lon: null };
   if (state.settings.notifyDist == null) state.settings.notifyDist = 60;
   $('depotAddr').value = state.settings.depot.label || '';
-  $('radius').value = state.settings.radius; $('radVal').textContent = state.settings.radius;
-  $('notifyDist').value = state.settings.notifyDist; $('notifyVal').textContent = state.settings.notifyDist;
+  $('radius').value = state.settings.radius; $('radVal').textContent = state.settings.radius + ' m';
+  $('notifyDist').value = state.settings.notifyDist; $('notifyVal').textContent = state.settings.notifyDist + ' m';
   $('swAuto').classList.toggle('on', state.settings.autoAdvance);
   if ($('swAutoZoom')) $('swAutoZoom').classList.toggle('on', !!state.settings.autoZoom);
   if ($('swAllHnr')) $('swAllHnr').classList.toggle('on', state.settings.allHouseNumbers !== false);
@@ -3299,42 +3253,42 @@ function renderAdminContent() {
   const persoRows = personalEntries.map(([k,v], i) => {
     const t = typeof v === 'string' ? v : (v.text || '');
     const bid = (k.match(/__p__([^_]+)__/) || [])[1] || '?';
-    return '<div class="aRow"><div class="aInfo"><span style="color:var(--grey)">' + ic('user','sm') + ' ' + bid + '</span><br>' + t + '</div><button class="btn red small" onclick="adminDelPersoIdx(' + i + ')">' + ic('trash') + '</button></div>';
+    return '<div class="aRow"><div class="aInfo"><span class="aMeta">' + ic('user','sm') + ' ' + bid + '</span><br>' + stripEmoji(t) + '</div><button class="btn red small" onclick="adminDelPersoIdx(' + i + ')">' + ic('trash') + '</button></div>';
   }).join('');
 
   const profRows = profiles.map((p, i) => {
-    return '<div class="aRow"><div class="aInfo"><b>' + (p.name || 'Onbekend') + '</b> · ' + p.id + '<br><span style="color:var(--grey)">Radius: ' + (p.radius || '?') + 'm · Melding: ' + (p.notifyDist || '?') + 'm · ' + (p.darkMode ? ic('moon','sm') : ic('sun','sm')) + '</span></div><button class="btn red small" onclick="adminDelProfIdx(' + i + ')">' + ic('trash') + '</button></div>';
+    return '<div class="aRow"><div class="aInfo"><b>' + (p.name || 'Onbekend') + '</b> · ' + p.id + '<br><span class="aMeta">Radius ' + (p.radius || '?') + ' m · melding ' + (p.notifyDist || '?') + ' m · ' + (p.darkMode ? ic('moon','sm') : ic('sun','sm')) + '</span></div><button class="btn red small" onclick="adminDelProfIdx(' + i + ')">' + ic('trash') + '</button></div>';
   }).join('');
 
   $('adminContent').innerHTML =
     '<div class="aSection">' +
-      '<h3>' + ic('flask','sm') + ' Test modus</h3>' +
+      '<h3>' + ic('flask','sm') + ' Testmodus</h3>' +
       '<div style="display:flex;align-items:center;gap:12px">' +
-        '<button class="switch ' + (testMode ? 'on' : '') + '" onclick="toggleTestMode()"></button>' +
-        '<span style="font-size:14px;color:var(--text-soft)">' + (testMode ? '<b style="color:#ff6d00">Aan</b> — opslaan uitgeschakeld' : 'Uit — normale werking') + '</span>' +
+        '<div class="setrow" style="border:none;padding:0;min-height:0;flex:0 0 auto"><button class="switch ' + (testMode ? 'on' : '') + '" onclick="toggleTestMode()"></button></div>' +
+        '<span style="font-size:14px;color:var(--text-2)">' + (testMode ? 'Aan, er wordt niets opgeslagen' : 'Uit, normale werking') + '</span>' +
       '</div>' +
     '</div>' +
     '<div class="aSection">' +
       '<h3>' + ic('megaphone','sm') + ' Gedeelde meldingen (' + noteEntries.length + ' adressen)</h3>' +
-      (noteEntries.length === 0 ? '<p style="color:var(--grey);font-size:13px">Geen meldingen.</p>' : noteRows) +
+      (noteEntries.length === 0 ? '<p>Geen meldingen.</p>' : noteRows) +
       (noteEntries.length > 0 ? '<button class="btn red" style="width:100%;margin-top:8px" onclick="adminClearNotes()">' + ic('trash') + ' Alle meldingen wissen</button>' : '') +
     '</div>' +
     '<div class="aSection">' +
       '<h3>' + ic('lock','sm') + ' Persoonlijke meldingen (' + personalEntries.length + ')</h3>' +
-      (personalEntries.length === 0 ? '<p style="color:var(--grey);font-size:13px">Geen persoonlijke meldingen.</p>' : persoRows) +
+      (personalEntries.length === 0 ? '<p>Geen persoonlijke meldingen.</p>' : persoRows) +
     '</div>' +
     '<div class="aSection">' +
       '<h3>' + ic('user','sm') + ' Rijdersprofielen (' + profiles.length + ')</h3>' +
-      (profiles.length === 0 ? '<p style="color:var(--grey);font-size:13px">Geen profielen.</p>' : profRows) +
+      (profiles.length === 0 ? '<p>Geen profielen.</p>' : profRows) +
       (profiles.length > 0 ? '<button class="btn red" style="width:100%;margin-top:8px" onclick="adminClearProfiles()">' + ic('trash') + ' Alle profielen wissen</button>' : '') +
     '</div>' +
     '<div class="aSection">' +
       '<h3>' + ic('settings','sm') + ' Beheer</h3>' +
       '<button class="btn" style="width:100%;margin-bottom:8px" onclick="adminExport()">' + ic('download') + ' Data exporteren (JSON)</button>' +
-      '<button class="btn orange" style="width:100%;margin-bottom:8px" onclick="adminClearCache()">' + ic('database') + ' Geocode cache wissen (' + (cacheSize/1024).toFixed(1) + ' KB)</button>' +
+      '<button class="btn grey" style="width:100%;margin-bottom:8px" onclick="adminClearCache()">' + ic('database') + ' Geocode-cache wissen, ' + nl(cacheSize/1024) + ' KB</button>' +
       '<button class="btn red" style="width:100%" onclick="adminClearAll()">' + ic('trash') + ' Alle app-data wissen</button>' +
     '</div>' +
-    '<div style="text-align:center;color:var(--grey);font-size:12px;padding:8px 0 20px">localStorage: ' + totalKB + ' KB totaal</div>';
+    '<div class="appmeta" style="text-align:center;padding:8px 0 24px">localStorage ' + totalKB + ' KB in gebruik</div>';
 }
 function adminDelNoteIdx(i) { const k=(window._adminNoteKeys||[])[i]; if(!k)return; const all=getAllNotes(); delete all[k]; saveAllNotes(all); renderAdminContent(); }
 function adminDelPersoIdx(i) { const k=(window._adminPersoKeys||[])[i]; if(!k)return; const all=getAllNotes(); delete all[k]; saveAllNotes(all); renderAdminContent(); }
@@ -3350,9 +3304,9 @@ function adminClearProfiles() {
 }
 // LET OP: ook de in-geheugen cache leegmaken, anders schrijft de eerstvolgende
 // geocode de zojuist gewiste adressen gewoon weer terug naar localStorage.
-function adminClearCache() { if(!confirm('Geocode cache wissen?'))return; try{clearTimeout(_geocacheSaveT); _geocache=null; localStorage.removeItem('routefast_geocache');}catch{} renderAdminContent(); }
+function adminClearCache() { if(!confirm('Geocode-cache wissen?'))return; try{clearTimeout(_geocacheSaveT); _geocache=null; localStorage.removeItem('routefast_geocache');}catch{} renderAdminContent(); }
 function adminClearAll() {
-  if(!confirm('ALLE data wissen? Onomkeerbaar!'))return;
+  if(!confirm('Alle data wissen? Dit kan niet ongedaan gemaakt worden.'))return;
   clearTimeout(_geocacheSaveT); _geocache=null;
   localStorage.clear(); testMode=false; $('testBar').style.display='none'; renderAdminContent();
 }
@@ -3369,7 +3323,6 @@ function adminExport() {
   history.replaceState({ screen: 'scr-upload' }, '', '#/start');
   syncSettingsUI();
   initSpeedGraphScrub();
-  renderDailyFact();
   const saved = loadPersisted();
   if (saved && saved.stops && saved.stops.some(s => s.status === 'pending')) {
     const done = saved.stops.filter(s => s.status !== 'pending').length;
@@ -3520,7 +3473,7 @@ let notesTargetIdx = -1;
 function openNotes(i) {
   notesTargetIdx = i;
   const s = state.stops[i];
-  $('notesEditTitle').textContent = `${s.street} ${s.huisnr} — meldingen`;
+  $('notesEditTitle').textContent = `Meldingen ${s.street} ${s.huisnr}`;
   renderNotesList(s);
   openPanel('panel-notes');
 }
@@ -3531,22 +3484,22 @@ function renderNotesList(s) {
   if (shared) {
     const thr = noteThreshold(shared.text);
     const countLabel = shared.count >= 2
-      ? ` <span style="color:#e53935;font-weight:700">(${shared.count}×)</span>`
-      : shared.count >= thr ? '' : ` <span style="color:var(--grey);font-size:12px">(nog ${thr - shared.count}× nodig voor popup)</span>`;
-    html += `<div class="card" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <span>${shared.text}${countLabel}</span>
+      ? ` <span class="badge">${shared.count}×</span>`
+      : shared.count >= thr ? '' : ` <span class="badge">nog ${thr - shared.count}× voor een popup</span>`;
+    html += `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">
+      <span>${stripEmoji(shared.text)}${countLabel}</span>
       <button class="btn red small" onclick="deleteSharedNote()">${ic('trash')}</button>
     </div>`;
   }
   const personal = getPersonalNote(s);
   if (personal) {
-    html += `<div class="card" style="display:flex;justify-content:space-between;align-items:center;background:#fff8e1">
-      <span>${personal.text} <span style="color:var(--grey);font-size:12px">${ic('lock','sm')} persoonlijk</span></span>
+    html += `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <span>${stripEmoji(personal.text)} <span class="badge">${ic('lock','sm')} persoonlijk</span></span>
       <button class="btn red small" onclick="deletePersonalNote()">${ic('trash')}</button>
     </div>`;
   }
   if (!html) {
-    html = '<div style="color:var(--grey);font-size:14px;margin-bottom:8px">Nog geen meldingen voor dit adres.</div>';
+    html = '<div class="hint">Nog geen meldingen voor dit adres.</div>';
   }
   el.innerHTML = html;
 }
@@ -3615,7 +3568,7 @@ function saveProfileAndConfirm() {
   saveDriverProfile();
   const btn = $('saveProfileBtn');
   const orig = btn.innerHTML;
-  btn.innerHTML = ic('check') + ' Opgeslagen!';
+  btn.innerHTML = ic('check') + ' Opgeslagen';
   btn.style.background = '#43a047';
   setTimeout(() => { btn.innerHTML = orig; btn.style.background = ''; }, 2000);
 }

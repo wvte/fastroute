@@ -2,7 +2,7 @@
   "name": "routefast-planner",
   "version": "1.0.0",
   "private": true,
-  "description": "RouteFast Planner — sequentiele navigator voor DHL bezorgers (iOS wrapper)",
+  "description": "RouteFast Planner, sequentiele navigator voor DHL bezorgers. iOS-wrapper om index.html.",
   "scripts": {
     "prepare:www": "bash scripts/prepare-www.sh",
     "ios:setup": "npm run prepare:www && npx cap add ios && bash scripts/patch-ios.sh",
