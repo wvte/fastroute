@@ -1,8 +1,10 @@
 <!DOCTYPE html>
-<!-- Build 53: hele interface opnieuw opgezet. Rustige neutrale vlakken met DHL rood als enige
-     accent en geel alleen voor de stop waar je nu staat, navigatiebalk als donker instrument,
-     cijfers in mono met vaste breedte, alle maten op een raster van 4 px. Versierselen eruit:
-     feitje van de dag, barcode-streep, confetti-eindscherm, kloppende kaartmarker. -->
+<!-- Build 54: de stoplijst blijft staan waar je hem had. Vink je stop 43 af of sla je hem over,
+     dan werd de lijst opnieuw opgebouwd en sprong hij terug naar de stop waar je nu staat; je scrolt
+     meestal van 1 naar je laatste pakket, dus dat is precies de plek die je niet kwijt wil. De
+     scrollpositie wordt nu bewaard en alleen bij het OPENEN van de lijst springt hij naar je huidige
+     stop. Verder houdt elke rij nu zijn stopnummer, ook als die al af of overgeslagen is: een vinkje
+     naast de schijf toont de status, zodat er geen gaten in de nummerreeks vallen. -->
 <html lang="nl">
 <head>
 <meta charset="UTF-8">
@@ -182,10 +184,16 @@ header.bar img.logo{width:28px;height:28px;border-radius:6px;flex:0 0 auto;}
    op het pakket en op de kaartmarker. Rustig grijs, behalve de stop waar
    je nu staat: die is geel. Eén helder element per lijst. */
 .stop-row{display:flex;align-items:center;gap:12px;padding:12px 8px;border-bottom:1px solid var(--line);cursor:pointer;}
-.stop-row .num{flex:0 0 36px;height:36px;border-radius:50%;background:var(--surface-2);color:var(--text);display:flex;align-items:center;justify-content:center;font-weight:500;font-size:15px;font-family:var(--font-mono);}
+.stop-row .num{position:relative;flex:0 0 36px;height:36px;border-radius:50%;background:var(--surface-2);color:var(--text);display:flex;align-items:center;justify-content:center;font-weight:500;font-size:15px;font-family:var(--font-mono);}
+/* Klein vinkje of overslaan-teken rechtsonder tegen de schijf, zodat het
+   stopnummer zelf altijd leesbaar blijft. */
+.stop-row .num .lic.tick{position:absolute;right:-3px;bottom:-3px;width:15px;height:15px;padding:1px;border-radius:50%;background:var(--surface);stroke-width:2.5;}
+.stop-row.current .num .lic.tick{background:var(--accent);}
 .stop-row .num .lic{width:18px;height:18px;}
 .stop-row.done .num{background:transparent;color:var(--green-ink);box-shadow:inset 0 0 0 1px var(--line);}
+.stop-row.done .num .lic.tick{color:var(--green-ink);}
 .stop-row.skipped .num{background:transparent;color:var(--text-3);box-shadow:inset 0 0 0 1px var(--line);}
+.stop-row.skipped .num .lic.tick{color:var(--text-3);}
 .stop-row.current .num{background:var(--accent);color:#1a1917;}
 .stop-row.current{background:var(--surface-2);border-radius:var(--r-chip);}
 .stop-row .info{flex:1;min-width:0;}
@@ -568,7 +576,7 @@ input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
       <div id="endRideRow" style="padding:0 4px 16px">
         <button class="btn red" onclick="endRide()"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Rit beëindigen</button>
       </div>
-      <div class="appmeta">RouteFast build 53<br>Kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
+      <div class="appmeta">RouteFast build 54<br>Kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
     </div>
   </div>
 </div>
@@ -2924,9 +2932,16 @@ function endRide() {
 }
 
 /* ---------- STOPLIJST-PANEL ---------- */
-function openStops() { renderStopList(); openPanel('panel-stops'); }
-function renderStopList() {
-  const list = $('stopList'); list.innerHTML = '';
+function openStops() { renderStopList(true); openPanel('panel-stops'); }
+/* scrollToCurrent alleen bij het OPENEN van de lijst. Daarna blijft de lijst
+   staan waar je hem had: vink je stop 43 af of sla je hem over, dan wordt de
+   lijst opnieuw opgebouwd en sprong hij vroeger terug naar de stop waar je nu
+   staat. Je scrollt meestal van 1 naar je laatste pakket, dus dat is precies
+   de plek die je niet kwijt wil. */
+function renderStopList(scrollToCurrent = false) {
+  const list = $('stopList');
+  const keepScroll = list.scrollTop;
+  list.innerHTML = '';
   const cur = currentStop();
   const remaining = state.stops.filter(s => s.status === 'pending').length;
   $('stopsTitle').innerHTML = `Stops <span class="badge">${remaining} te gaan</span>`;
@@ -2938,9 +2953,9 @@ function renderStopList() {
     const li = state.legInfo.find(l => l.stop === s);
     const hasNote = hasAnyNote(s);
     const handle = s.status === 'pending' ? `<div class="drag-handle" title="Sleep om te verplaatsen">${ic('grip')}</div>` : '';
-    row.innerHTML = handle + `<div class="num">${s.status === 'done' ? ic('check') : s.status === 'skipped' ? ic('skip') : s.seq}</div>
+    row.innerHTML = handle + `<div class="num">${s.seq}${s.status === 'done' ? ic('check','tick') : s.status === 'skipped' ? ic('skip','tick') : ''}</div>
       <div class="info"><div class="a1">${s.street} ${s.huisnr}${s.toevoeging ? ' ' + s.toevoeging.replace(/^-/, '') : ''}${hasNote ? '<span class="note-dot" title="Melding aanwezig"></span>' : ''}</div>
-      <div class="a2">${s.postcode} ${s.city}${s.seqs ? ' · ' + s.seqs.length + ' pakketten, nr ' + seqLabel(s) : ''}${s.steeg ? ' · ' + ic('walk','sm') + ' steeg met ' + s.steegOther : ''}${s.afhaal ? ' · afhaal' : ''}${s.sender ? ' · ' + s.sender : ''}${s.lat ? '' : ' · ' + ic('alert','sm') + ' geen positie'}</div></div>
+      <div class="a2">${s.status === 'skipped' ? 'Overgeslagen · ' : ''}${s.postcode} ${s.city}${s.seqs ? ' · ' + s.seqs.length + ' pakketten, nr ' + seqLabel(s) : ''}${s.steeg ? ' · ' + ic('walk','sm') + ' steeg met ' + s.steegOther : ''}${s.afhaal ? ' · afhaal' : ''}${s.sender ? ' · ' + s.sender : ''}${s.lat ? '' : ' · ' + ic('alert','sm') + ' geen positie'}</div></div>
       <div class="eta">${s.status === 'pending' && li ? fmtEta(li.cumDur).replace('aank. ', '') : ''}</div>`;
     row.onclick = () => { if (justDraggedStops) return; openStopMenu(i); };
     if (s.status === 'pending') {
@@ -2949,9 +2964,14 @@ function renderStopList() {
     }
     list.appendChild(row);
   });
-  if (cur) {
+  if (scrollToCurrent && cur) {
     const el = list.querySelector('.stop-row.current');
     if (el) setTimeout(() => el.scrollIntoView({ block: 'center' }), 100);
+  } else if (keepScroll) {
+    list.scrollTop = keepScroll;
+    // Nog een keer na de layout, want een rij kan van hoogte veranderen
+    // (de pakketregel valt weg zodra een stop afgevinkt of overgeslagen is).
+    requestAnimationFrame(() => { list.scrollTop = keepScroll; });
   }
 }
 
