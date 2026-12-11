@@ -3,7 +3,7 @@
    cache-first bewaard, zodat eerder bezochte gebieden offline blijven werken.
    Bump CACHE_VERSION bij een nieuwe build om oude caches te verversen. */
 'use strict';
-const CACHE_VERSION = 'v1-build54';
+const CACHE_VERSION = 'v1-build55';
 const SHELL = 'rf-shell-' + CACHE_VERSION;
 const TILES = 'rf-tiles-' + CACHE_VERSION;
 const SHELL_ASSETS = ['./', './index.html', './icon.png', './gps-icon.png'];
@@ -25,7 +25,7 @@ self.addEventListener('activate', e => {
 
 const isTile = u => /tiles\.openfreemap\.org/i.test(u);
 const isCDN  = u => /unpkg\.com|cdnjs\.cloudflare\.com/i.test(u);
-const isAPI  = u => /pdok\.nl|project-osrm|osrm/i.test(u);
+const isAPI  = u => /pdok\.nl|project-osrm|osrm|routing\.openstreetmap\.de|overpass|nominatim/i.test(u);
 
 self.addEventListener('fetch', e => {
   const req = e.request;

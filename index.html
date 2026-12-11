@@ -1,10 +1,13 @@
 <!DOCTYPE html>
-<!-- Build 54: de stoplijst blijft staan waar je hem had. Vink je stop 43 af of sla je hem over,
-     dan werd de lijst opnieuw opgebouwd en sprong hij terug naar de stop waar je nu staat; je scrolt
-     meestal van 1 naar je laatste pakket, dus dat is precies de plek die je niet kwijt wil. De
-     scrollpositie wordt nu bewaard en alleen bij het OPENEN van de lijst springt hij naar je huidige
-     stop. Verder houdt elke rij nu zijn stopnummer, ook als die al af of overgeslagen is: een vinkje
-     naast de schijf toont de status, zodat er geen gaten in de nummerreeks vallen. -->
+<!-- Build 55: navigatie vernieuwd. De positie liep ongeveer vijf seconden achter: GPS-fixes mochten
+     5 s oud zijn, het oude filter kende geen snelheid en liep daardoor zelf ruim 2 s achter, en de pijl
+     gleed daarna nog een fix-periode na. Nu een filter op positie en snelheid dat de Doppler-snelheid van
+     de chip gebruikt en de positie doorrekent naar nu. Verder: route alleen opnieuw ophalen als je echt
+     van de route af rijdt (niet meer elke 30 m), rijrichting meesturen zodat de route niet met keren
+     begint, een tweede routeserver als reserve, de route naar de volgende stop alvast ophalen,
+     gesproken aanwijzingen in het Nederlands, rijstroken, "daarna"-aanwijzing, kant van het adres, een
+     witte afslagpijl op de weg, afstand en tijd langs de weg, en een nieuwe kaart (Liberty met
+     3D-gebouwen, kantelen in koersmodus, eigen nachtkaart in donkere modus, blauwe route met rand). -->
 <html lang="nl">
 <head>
 <meta charset="UTF-8">
@@ -144,9 +147,20 @@ header.bar img.logo{width:28px;height:28px;border-radius:6px;flex:0 0 auto;}
 #navTop .dist{font-size:28px;font-weight:500;color:var(--accent);text-align:right;white-space:nowrap;font-family:var(--font-mono);line-height:1.1;}
 #navTop .dist small{display:block;font-size:13px;color:var(--on-panel-2);font-weight:400;margin-top:2px;}
 #nextRow{flex-basis:100%;font-size:13px;color:var(--on-panel-2);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-#turnRow{flex-basis:100%;font-size:14px;font-weight:500;background:var(--panel-2);border-radius:var(--r-chip);padding:8px 12px;margin-top:8px;display:none;align-items:center;gap:10px;}
-#turnRow .ta{flex:0 0 auto;display:flex;align-items:center;}
-#turnRow .ta .lic{width:20px;height:20px;stroke-width:2;}
+/* De eerstvolgende manoeuvre staat bovenaan en is het grootst: dat lees je
+   tijdens het rijden. Het adres staat eronder. */
+#turnRow{order:-1;flex-basis:100%;background:var(--panel-2);border-radius:var(--r-card);padding:8px 12px;margin:0 0 4px;display:none;align-items:center;gap:12px;flex-wrap:wrap;}
+#turnRow .ta{flex:0 0 48px;height:48px;display:flex;align-items:center;justify-content:center;}
+#turnRow .ta .lic{width:44px;height:44px;stroke-width:2.2;}
+#turnRow .tm{flex:1;min-width:0;}
+#turnRow .td{font-family:var(--font-mono);font-size:24px;font-weight:500;line-height:1.1;}
+#turnRow .tt{font-size:15px;color:var(--on-panel-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#turnRow .tthen{flex:0 0 auto;align-items:center;gap:4px;font-size:13px;color:var(--on-panel-2);background:rgba(255,255,255,.06);border-radius:var(--r-chip);padding:4px 8px;}
+#turnRow .tthen .lic{width:20px;height:20px;stroke-width:2.2;color:var(--on-panel);}
+#turnRow .lanes{flex-basis:100%;justify-content:center;gap:4px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08);}
+#turnRow .lane{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:var(--r-chip);opacity:.28;}
+#turnRow .lane.ok{opacity:1;background:rgba(255,255,255,.1);}
+#turnRow .lane .lic{width:24px;height:24px;stroke-width:2.2;}
 #navBottom{flex:0 0 auto;background:var(--surface);padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);display:flex;gap:8px;z-index:500;border-top:1px solid var(--line);}
 #navBottom .btn{flex-direction:column;gap:4px;font-size:12px;font-weight:500;padding:8px 4px;line-height:1.1;border-radius:var(--r-control);}
 #navBottom .btn .ic .lic{width:20px;height:20px;}
@@ -160,6 +174,8 @@ header.bar img.logo{width:28px;height:28px;border-radius:6px;flex:0 0 auto;}
 #fabCenter.mode-heading .fci{color:var(--brand-ink);}
 #fabZoomIn{right:12px;bottom:calc(env(safe-area-inset-bottom) + 240px);font-size:20px;font-weight:400;}
 #fabZoomOut{right:12px;bottom:calc(env(safe-area-inset-bottom) + 180px);font-size:20px;font-weight:400;}
+#fabVoice{right:12px;bottom:calc(env(safe-area-inset-bottom) + 300px);}
+#fabVoice.off{color:var(--text-3);}
 
 /* ---- panelen ---- */
 .panel{position:fixed;inset:0;background:rgba(10,10,9,.5);z-index:900;display:none;}
@@ -372,6 +388,7 @@ input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
   #fabCenter{bottom:calc(env(safe-area-inset-bottom) + 76px);}
   #fabZoomOut{bottom:calc(env(safe-area-inset-bottom) + 136px);}
   #fabZoomIn{bottom:calc(env(safe-area-inset-bottom) + 196px);}
+  #fabVoice{bottom:calc(env(safe-area-inset-bottom) + 256px);}
   #speedBox{bottom:calc(env(safe-area-inset-bottom) + 76px);}
 }
 @media (prefers-reduced-motion:reduce){
@@ -442,7 +459,7 @@ input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
     </div>
     <div class="dist" id="navDist">—<small id="navEta"></small></div>
     <div id="nextRow" style="display:none"></div>
-    <div id="turnRow"><span class="ta" id="turnArrow">↑</span><span id="turnText"></span></div>
+    <div id="turnRow"><span class="ta" id="turnArrow"></span><div class="tm"><div class="td" id="turnDist"></div><div class="tt" id="turnText"></div></div><div class="tthen" id="turnThen" style="display:none"></div><div class="lanes" id="turnLanes" style="display:none"></div></div>
   </div>
   <div id="pkgWarn" style="display:none"></div>
   <div id="accWarn" onclick="this.style.display='none'"></div>
@@ -465,6 +482,7 @@ input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
     <button class="nX" id="notesBegrepen" onclick="hideNotesPop()">Begrepen<div id="notesProgBar" style="width:100%"></div></button>
   </div>
   <div id="map"></div>
+  <button class="fab" id="fabVoice" onclick="toggleVoice()" aria-label="Spraak uitzetten"></button>
   <button class="fab" id="fabZoomIn" onclick="fabZoom(1)" aria-label="Inzoomen"><svg class="lic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
   <button class="fab" id="fabZoomOut" onclick="fabZoom(-1)" aria-label="Uitzoomen"><svg class="lic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   <button class="fab" id="fabCenter" onclick="cycleFabCenter()"><span class="fci" id="fabCenterIcon"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span><span class="fcl" id="fabCenterLabel">Koers</span></button>
@@ -560,6 +578,8 @@ input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
       <div class="setrow"><span>Auto-zoom bij bochten</span><button class="switch" id="swAutoZoom" onclick="toggleSet('autoZoom','swAutoZoom')"></button></div>
       <div class="setrow"><span>Alle huisnummers op kaart</span><button class="switch" id="swAllHnr" onclick="toggleSet('allHouseNumbers','swAllHnr')"></button></div>
       <div class="setrow"><span>Geluid bij aankomst</span><button class="switch" id="swSound" onclick="toggleSet('sound','swSound')"></button></div>
+      <div class="setrow"><span>Gesproken aanwijzingen<small>Bochten en rotondes, en bij aankomst het huisnummer en pakketnummer</small></span><button class="switch" id="swVoice" onclick="toggleVoice()"></button></div>
+      <div class="setrow"><span>Kaart kantelen in koersmodus<small>Je kijkt vooruit over de weg, met 3D-gebouwen</small></span><button class="switch" id="swTilt" onclick="toggleSet('tilt','swTilt')"></button></div>
       <div class="setblock">
         <div class="sbTitle"><svg class="lic" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Depot</div>
         <div class="sbHint">Waar je na de laatste stop naartoe rijdt</div>
@@ -576,7 +596,7 @@ input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
       <div id="endRideRow" style="padding:0 4px 16px">
         <button class="btn red" onclick="endRide()"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Rit beëindigen</button>
       </div>
-      <div class="appmeta">RouteFast build 54<br>Kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
+      <div class="appmeta">RouteFast build 55<br>Kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
     </div>
   </div>
 </div>
@@ -706,7 +726,7 @@ let state = {
   rideIdx: -1,
   stops: [],
   settings: { radius: 35, autoAdvance: true, optimize: true, sound: true, autoZoom: false, houseNumbers: true,
-    allHouseNumbers: true, headingUp: true, notifyDist: 60, darkMode: false,
+    allHouseNumbers: true, headingUp: true, notifyDist: 60, darkMode: false, voice: true, tilt: true,
     depot: { label: 'Wattstraat 3, Raalte', lat: null, lon: null } },
   routeGeom: null,
   routeSteps: [],       // OSRM stappen voor volgende afslag
@@ -719,20 +739,10 @@ let map = null, gpsMarker = null, stopMarkers = [], hnrLayer = null;
 let previewMap = null, previewMarkers = [];
 let watchId = null, lastPos = null, lastHeading = null, wakeLock = null;
 let trackMode = 'heading'; // 'heading' | 'north' | 'free'
-// Bearing-smoothing: low-pass filter op hoek (voorkomt schokkerige kaartrotatie)
-let bearingSmooth = null;
-const BEARING_ALPHA = 0.5; // 0=nooit updaten, 1=direct — hoger = reageert sneller
-function smoothBearing(prev, next, a) {
-  if (prev == null) return next;
-  const pR = prev * Math.PI/180, nR = next * Math.PI/180;
-  const s = (1-a)*Math.sin(pR) + a*Math.sin(nR);
-  const c = (1-a)*Math.cos(pR) + a*Math.cos(nR);
-  return (Math.atan2(s, c)*180/Math.PI + 360) % 360;
-}
 let arriveLock = 0;
-// Smooth GPS interpolation
-let interpFrom = null, interpTo = null, interpStart = 0, interpDur = 3000, interpRaf = null;
-let interpCur = null;              // laatst getoonde ruwe positie — volgende fix start hier (geen terugspringen)
+// Animatielus (de naam interpRaf is historisch: hij draait zolang er genavigeerd wordt)
+let interpRaf = null;
+let interpCur = null;              // laatst getoonde positie (los van de route)
 let dispHeading = null;            // gedempte getoonde koers (pijl + camera draaien samen)
 let snapBlend = 0, smLastTs = 0;   // zachte overgang route-lock aan/uit + frame-tijd
 // Render-throttle voor de accu: onthoudt wanneer/waar het laatst écht naar
@@ -740,20 +750,108 @@ let snapBlend = 0, smLastTs = 0;   // zachte overgang route-lock aan/uit + frame
 let smRenderLastTs = 0, smLastRenderPos = null;
 function angDiff(a, b) { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
 
-/* Kalman-filter op ruwe GPS-fixes (klassieke gps-smoothing): elke fix wordt
-   gewogen op zijn nauwkeurigheid, slechte fixes tellen nauwelijks mee. */
-let kfLat = null, kfLon = null, kfVar = -1, kfTs = 0;
-function kalmanPos(lat, lon, acc, ts) {
-  const a = Math.max(acc || 10, 3);
-  if (kfVar < 0 || ts - kfTs > 15000) { kfLat = lat; kfLon = lon; kfVar = a * a; kfTs = ts; return { lat, lon }; }
-  const dt = Math.max((ts - kfTs) / 1000, 0.001); kfTs = ts;
-  kfVar += dt * 16; // procesruis (4 m/s)²: een bus kan flink van koers veranderen
-  const K = kfVar / (kfVar + a * a);
-  kfLat += K * (lat - kfLat); kfLon += K * (lon - kfLon); kfVar *= (1 - K);
-  return { lat: kfLat, lon: kfLon };
+/* ---------- GPS-FILTER: POSITIE ÉN SNELHEID (build 55) ----------
+   Hier zat de vertraging van ongeveer vijf seconden. Drie dingen stapelden:
+   1) watchPosition mocht een fix tot 5 s oud teruggeven (maximumAge 5000).
+   2) Het oude Kalman-filter kende alleen een positie, geen snelheid. Zo'n
+      filter is wiskundig een voortschrijdend gemiddelde: bij elke fix schoof
+      hij maar een derde op naar de nieuwe meting, dus liep hij tijdens het
+      rijden structureel ongeveer twee seconden achter.
+   3) De pijl gleed daarna nog een hele fix-periode van de oude naar de nieuwe
+      positie, en de routevoortgang werd daar weer traag naar bijgestuurd.
+
+   Nu: een filter met constante snelheid per as (positie + snelheid), dat ook
+   de Doppler-snelheid en koers van de GPS-chip als meting gebruikt. Die zijn
+   veel nauwkeuriger en sneller dan uit posities afgeleid. Het getoonde punt
+   is de schatting doorgerekend naar NU (de fix is al een paar honderd ms oud
+   als hij binnenkomt), en een correctie na een nieuwe fix wordt in 0,4 s
+   weggewerkt in plaats van dat de pijl verspringt. Gemeten in een simulatie:
+   zie de commit van build 55. */
+const GF_ACC = 3.0;        // procesruis in m/s²: remmen, optrekken, een bocht om
+const GF_BLEND_MS = 400;   // zo snel verdwijnt een correctie na een nieuwe fix
+const GF_MAX_PRED = 2.0;   // nooit verder dan 2 s vooruit rekenen zonder nieuwe fix
+const MPD = 111195;        // meter per breedtegraad
+const gf = { ok: false, lat0: 0, lon0: 0, kx: 1, ts: 0, x: [0, 0], y: [0, 0], Px: [0, 0, 0, 0], Py: [0, 0, 0, 0], outliers: 0 };
+let dispOff = { x: 0, y: 0 }, dispOffT = 0;
+function gfToXY(lat, lon) { return { x: (lon - gf.lon0) * MPD * gf.kx, y: (lat - gf.lat0) * MPD }; }
+function gfToLL(x, y) { return { lat: gf.lat0 + y / MPD, lon: gf.lon0 + x / (MPD * gf.kx) }; }
+function gfPredictAxis(s, P, dt) {
+  const q = GF_ACC * GF_ACC;
+  s[0] += s[1] * dt;
+  const p00 = P[0] + dt * (P[1] + P[2]) + dt * dt * P[3] + q * dt * dt * dt / 3;
+  const p01 = P[1] + dt * P[3] + q * dt * dt / 2;
+  const p11 = P[3] + q * dt;
+  P[0] = p00; P[1] = p01; P[2] = p01; P[3] = p11;
+}
+function gfPosAxis(s, P, z, R) {
+  const S = P[0] + R, k0 = P[0] / S, k1 = P[1] / S, y = z - s[0];
+  s[0] += k0 * y; s[1] += k1 * y;
+  const p00 = (1 - k0) * P[0], p01 = (1 - k0) * P[1], p11 = P[3] - k1 * P[1];
+  P[0] = p00; P[1] = p01; P[2] = p01; P[3] = p11;
+}
+function gfVelAxis(s, P, z, R) {
+  const S = P[3] + R, k0 = P[1] / S, k1 = P[3] / S, y = z - s[1];
+  s[0] += k0 * y; s[1] += k1 * y;
+  const p00 = P[0] - k0 * P[1], p01 = (1 - k1) * P[1], p11 = (1 - k1) * P[3];
+  P[0] = p00; P[1] = p01; P[2] = p01; P[3] = p11;
+}
+function gfReset(lat, lon, acc, ts) {
+  gf.ok = true; gf.lat0 = lat; gf.lon0 = lon; gf.kx = Math.cos(lat * Math.PI / 180); gf.ts = ts;
+  const r = Math.max(acc || 10, 3) ** 2;
+  gf.x = [0, 0]; gf.y = [0, 0]; gf.Px = [r, 0, 0, 25]; gf.Py = [r, 0, 0, 25]; gf.outliers = 0;
+  dispOff = { x: 0, y: 0 };
+}
+// Waar staat de bus NU volgens het filter (zonder de wegwerk-correctie)?
+function gfPredictXY(tMs) {
+  const h = Math.max(0, Math.min((tMs - gf.ts) / 1000, GF_MAX_PRED));
+  return { x: gf.x[0] + gf.x[1] * h, y: gf.y[0] + gf.y[1] * h };
+}
+function gfSpeed() { return Math.hypot(gf.x[1], gf.y[1]); }
+function gfDisplayXY(tMs) {
+  const p = gfPredictXY(tMs), k = Math.exp(-(tMs - dispOffT) / GF_BLEND_MS);
+  return { x: p.x + dispOff.x * k, y: p.y + dispOff.y * k };
+}
+function gfUpdate(c, ts) {
+  const acc = c.accuracy, now = Date.now();
+  if (!gf.ok || ts - gf.ts > 10000 || hav({ lat: c.latitude, lon: c.longitude }, { lat: gf.lat0, lon: gf.lon0 }) > 30000) {
+    gfReset(c.latitude, c.longitude, acc, ts);
+  } else {
+    const before = gfDisplayXY(now);
+    const dt = (ts - gf.ts) / 1000;
+    if (dt > 0) { gfPredictAxis(gf.x, gf.Px, dt); gfPredictAxis(gf.y, gf.Py, dt); gf.ts = ts; }
+    const z = gfToXY(c.latitude, c.longitude);
+    const R = Math.max(acc || 10, 4) ** 2;
+    // Uitschieter (reflectie tussen gebouwen, een sprong van tientallen
+    // meters)? Die niet meenemen; pas na drie op rij geloven we hem wel.
+    const innov = Math.hypot(z.x - gf.x[0], z.y - gf.y[0]);
+    const lim = Math.max(35, 4 * Math.sqrt(Math.max(gf.Px[0], gf.Py[0]) + R));
+    if (innov > lim && ++gf.outliers < 3) { /* overslaan */ }
+    else {
+      if (innov > lim) { gfReset(c.latitude, c.longitude, acc, ts); }
+      else { gf.outliers = 0; gfPosAxis(gf.x, gf.Px, z.x, R); gfPosAxis(gf.y, gf.Py, z.y, R); }
+    }
+    // Snelheid en koers van de chip (Doppler): direct en nauwkeurig
+    const spd = c.speed, hdg = c.heading;
+    if (spd != null && spd >= 0 && !isNaN(spd)) {
+      if (hdg != null && !isNaN(hdg) && spd > 0.5) {
+        const Rv = 0.3 * 0.3 + (spd * 0.08) ** 2, h = hdg * Math.PI / 180;
+        gfVelAxis(gf.x, gf.Px, spd * Math.sin(h), Rv); gfVelAxis(gf.y, gf.Py, spd * Math.cos(h), Rv);
+      } else if (spd <= 0.5) {
+        gfVelAxis(gf.x, gf.Px, 0, 0.25); gfVelAxis(gf.y, gf.Py, 0, 0.25);
+      }
+    }
+    // Wat er nu op het scherm staat blijft staan; het verschil met de nieuwe
+    // schatting wordt in GF_BLEND_MS weggewerkt (geen verspringende pijl).
+    const after = gfPredictXY(now);
+    dispOff = { x: before.x - after.x, y: before.y - after.y };
+    if (Math.hypot(dispOff.x, dispOff.y) > 60) dispOff = { x: 0, y: 0 };
+    dispOffT = now;
+  }
+  const pn = gfPredictXY(now);
+  return gfToLL(pn.x, pn.y);
 }
 // Vloeiende camera: per-frame follow i.p.v. easeTo-pulsen per GPS-fix
-let camBearing = null, camZoomTarget = null, camLastTs = 0, camAnimUntil = 0, userZooming = false;
+let camBearing = null, camZoomTarget = null, camLastTs = 0, camAnimUntil = 0, userZooming = false, camPitch = 0;
 function lerpBearing(prev, next, k) {
   if (prev == null) return next;
   const d = ((next - prev + 540) % 360) - 180; // kortste draairichting
@@ -977,22 +1075,59 @@ function hav(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-async function osrmRouteSnap(from, to) {
-  // Gebruik grote snap-radius zodat GPS niet exact op de weg hoeft te staan
+/* ---------- ROUTESERVERS (build 55) ----------
+   Twee openbare OSRM-servers met precies dezelfde API: de demoserver van het
+   OSRM-project en die van FOSSGIS (routing.openstreetmap.de, auto-profiel).
+   Weigert of hapert de ene (afknijpen, storing, time-out), dan vraagt
+   dezelfde aanroep het meteen aan de andere en blijft daar zolang die werkt.
+   Een inhoudelijk antwoord als "geen weg gevonden" (NoRoute, NoSegment)
+   geeft de andere server net zo goed, dus dan niet nog eens proberen.
+   Beide vragen om rustig gebruik (FOSSGIS: max. 1 verzoek per seconde); de
+   app zit daar ruim onder sinds de route niet meer elke 30 m wordt
+   opgehaald. */
+const OSRM_SERVERS = [
+  'https://router.project-osrm.org/route/v1/driving/',
+  'https://routing.openstreetmap.de/routed-car/route/v1/driving/'
+];
+let osrmPrimary = 0;
+async function osrmGet(query, ms) {
+  let err = null;
+  for (let k = 0; k < OSRM_SERVERS.length; k++) {
+    const i = (osrmPrimary + k) % OSRM_SERVERS.length;
+    try {
+      const r = await fetchT(OSRM_SERVERS[i] + query, ms);
+      let j = null;
+      try { j = await r.json(); } catch (e) {}
+      if (j && j.code && j.code !== 'Ok') { const e2 = new Error('OSRM: ' + j.code); e2.osrmCode = j.code; throw e2; }
+      if (!r.ok || !j || !j.routes || !j.routes.length) throw new Error('OSRM ' + r.status);
+      osrmPrimary = i;
+      return j;
+    } catch (e) {
+      if (e.osrmCode) throw e;
+      err = e;
+    }
+  }
+  throw err || new Error('OSRM onbereikbaar');
+}
+
+/* Route van je positie naar één stop, met afslag-aanwijzingen.
+   Rijd je, dan sturen we je rijrichting mee (bearings). Zonder die hint
+   koos OSRM soms de weg aan de verkeerde kant of in de verkeerde richting,
+   en begon de route met "keren" terwijl je gewoon doorreed. Vindt de server
+   in die richting geen weg (bv. net op een parkeerplaats), dan nog een keer
+   zonder hint. */
+async function osrmRouteSnap(from, to, bearing, spread) {
   const cs = `${from.lon.toFixed(6)},${from.lat.toFixed(6)};${to.lon.toFixed(6)},${to.lat.toFixed(6)}`;
-  const r = await fetchT(`https://router.project-osrm.org/route/v1/driving/${cs}?overview=full&geometries=geojson&steps=true&radiuses=500;500`, 16000);
-  if (!r.ok) throw new Error('OSRM snap ' + r.status);
-  const j = await r.json();
-  if (j.code !== 'Ok') throw new Error('OSRM snap: ' + j.code);
-  return j.routes[0];
+  const q = `${cs}?overview=full&geometries=geojson&steps=true&radiuses=500;500`;
+  if (bearing != null) {
+    try { return (await osrmGet(q + `&bearings=${Math.round(bearing) % 360},${spread || 50};`, 9000)).routes[0]; }
+    catch (e) { if (!e.osrmCode) throw e; }
+  }
+  return (await osrmGet(q, 9000)).routes[0];
 }
 async function osrmRoute(points, overview = 'full', withSteps = false, ms = 18000) {
   const cs = points.map(p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
-  const r = await fetchT(`https://router.project-osrm.org/route/v1/driving/${cs}?overview=${overview}&geometries=geojson&steps=${withSteps}`, ms);
-  if (!r.ok) throw new Error('OSRM ' + r.status);
-  const j = await r.json();
-  if (j.code !== 'Ok') throw new Error('OSRM: ' + j.code);
-  return j.routes[0]; // {geometry, legs[], duration, distance}
+  return (await osrmGet(`${cs}?overview=${overview}&geometries=geojson&steps=${withSteps}`, ms)).routes[0]; // {geometry, legs[], duration, distance}
 }
 
 
@@ -1007,7 +1142,7 @@ async function osrmRoute(points, overview = 'full', withSteps = false, ms = 1800
    de deeltrajecten sluiten naadloos op elkaar aan en de kilometers en
    rijtijden zijn die van de ECHTE weg — niet hemelsbreed.
 
-   Lukt een stuk na twee pogingen nog niet, dan schatten we alleen dát stuk
+   Lukt een stuk op geen van beide servers (zie osrmGet), dan schatten we alleen dát stuk
    hemelsbreed (met een omweg-factor) en geven we `estimated: true` terug,
    zodat de app een "±" voor de afstand kan zetten in plaats van te doen
    alsof het exact is. */
@@ -1023,10 +1158,9 @@ async function osrmRouteChunked(points, overview, onProgress) {
   let distance = 0, legs = [], coords = [], estimated = false;
   for (let ci = 0; ci < chunks.length; ci++) {
     const ch = chunks[ci];
+    // Eén poging: osrmGet probeert zelf al beide servers.
     let r = null;
-    for (let poging = 0; poging < 2 && !r; poging++) {
-      try { r = await osrmRoute(ch, overview, false, 12000); } catch (e) { r = null; }
-    }
+    try { r = await osrmRoute(ch, overview, false, 12000); } catch (e) { r = null; }
     if (r) {
       distance += r.distance;
       legs = legs.concat(r.legs || []);
@@ -1307,18 +1441,25 @@ function initPreviewMap() {
   if (!previewMap) {
     previewMap = new maplibregl.Map({
       container: 'previewMap',
-      style: 'https://tiles.openfreemap.org/styles/bright',
+      style: mapStyle(!!state.settings.darkMode),
       center: [6.13, 52.35], zoom: 12, attributionControl: false, interactive: true
     });
+    previewMap._rfDark = !!state.settings.darkMode; previewMap._rfFull = !!baseStyle;
+    // Na een stijlwissel (donkere modus) de routelijn opnieuw tekenen
+    previewMap.on('style.load', () => { if (previewMap._rfDraw) previewMap._rfDraw(); });
   }
   previewMarkers.forEach(m => m.remove()); previewMarkers = [];
-  const drawIt = () => {
-    if (previewMap.getSource('previewroute')) { previewMap.removeLayer('previewroute'); previewMap.removeSource('previewroute'); }
+  const drawLine = () => {
+    if (previewMap.getLayer('previewroute')) previewMap.removeLayer('previewroute');
+    if (previewMap.getSource('previewroute')) previewMap.removeSource('previewroute');
     const geom = state.fullRouteGeom;
     if (geom) {
       previewMap.addSource('previewroute', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: geom } });
-      previewMap.addLayer({ id: 'previewroute', type: 'line', source: 'previewroute', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#d40511', 'line-width': 5, 'line-opacity': 0.85 } });
+      previewMap.addLayer({ id: 'previewroute', type: 'line', source: 'previewroute', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': navColors().route, 'line-width': 5, 'line-opacity': 0.9 } });
     }
+  };
+  const drawIt = () => {
+    drawLine();
     withPos.forEach(s => {
       const el = document.createElement('div');
       const size = s.isDepot ? 22 : 14;
@@ -1329,13 +1470,16 @@ function initPreviewMap() {
     const lons = withPos.map(s => s.lon), lats = withPos.map(s => s.lat);
     previewMap.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 34, maxZoom: 15, duration: 0 });
   };
+  previewMap._rfDraw = drawLine;
   if (previewMap.loaded()) drawIt(); else previewMap.once('load', drawIt);
   setTimeout(() => previewMap.resize(), 50);
 }
 
 function startNavigationFromPreview() {
+  unlockSpeech();
   rideStartTime = Date.now(); rideCompleteShown = false;
   resetMpsWarnings();
+  announcedStop = currentStop();
   initMap();
   show('scr-nav');
   startGPS();
@@ -1498,7 +1642,28 @@ let routeGeomStop = null, navFail = 0, navBackoffUntil = 0;
 // Daarom onthouden we een overgeslagen aanroep en draaien 'm alsnog zodra de
 // lopende klaar is.
 let navLineBusy = false, navLineAgain = false;
-async function updateNavLine() {
+let routeLegDur = 0;          // rijtijd (s) van de getekende route naar de huidige stop
+// Een getekende route overnemen: geometrie, aanwijzingen en wat we nodig
+// hebben om te zien of je hem volgt.
+function applyNavRoute(route, cur, origin) {
+  state.routeGeom = route.geometry;
+  state.routeSteps = (route.legs && route.legs[0] && route.legs[0].steps) ? route.legs[0].steps : [];
+  routeGeomStop = cur;
+  routeIsStraight = false;
+  routeLegDur = route.duration || 0;
+  const c0 = route.geometry && route.geometry.coordinates && route.geometry.coordinates[0];
+  routeStartGap = c0 ? hav(origin, { lat: c0[1], lon: c0[0] }) : 0;
+  offRouteSince = 0;
+  if (state.legInfo.length && state.legInfo[0].stop === cur) {
+    const delta = route.duration - state.legInfo[0].cumDur;
+    if (Math.abs(delta) > 5) state.legInfo.forEach(l => { l.cumDur += delta; });
+  }
+}
+// Rijrichting als hint voor de routeserver, alleen als je echt rijdt
+function headingHint() {
+  return (spdEma || 0) > 2.5 && lastHeading != null ? lastHeading : null;
+}
+async function updateNavLine(reden) {
   if (navLineBusy) { navLineAgain = true; return; }
   navLineBusy = true;
   try {
@@ -1514,38 +1679,44 @@ async function updateNavLine() {
   const rechteLijn = () => {
     state.routeGeom = { type: 'LineString', coordinates: [[origin.lon, origin.lat], [cur.lon, cur.lat]] };
     state.routeSteps = [];
-    routeGeomStop = cur;
+    routeGeomStop = cur; routeIsStraight = true; routeLegDur = 0;
   };
+  /* Al opgehaald terwijl je de vorige stop naderde (maybePrefetchNextLeg)?
+     Dan staat de route er meteen na "Klaar", zonder op de server te wachten.
+     Alleen als je nog in de buurt van die vorige stop bent; ben je al ver
+     weggereden, dan is een verse route beter. */
+  if (reden !== 'reroute' && navPrefetch && navPrefetch.to === cur && navPrefetch.route &&
+      hav(origin, navPrefetch.from) < 250) {
+    applyNavRoute(navPrefetch.route, cur, origin);
+    navPrefetch = null;
+    navFail = 0; navBackoffUntil = 0;
+    navLineOrigin = origin; navLineTs = Date.now(); navLineStop = cur;
+    drawRoute(); updateNavCard();
+    return;
+  }
   // Blijft de routeserver weigeren of te traag antwoorden, dan even NIET
-  // blijven doorvuren. Zonder deze wachttijd stuurde de app bij elke ~30 m
-  // een nieuw verzoek; een server die ons tijdelijk afknijpt (de gratis
-  // OSRM-demoserver doet dat bij te veel verkeer) houdt die blokkade dan
-  // alleen maar in stand — vandaar dat het minutenlang bij rechte lijnen
-  // bleef. Nu verdubbelt de wachttijd per mislukking tot maximaal 30s.
+  // blijven doorvuren. Een server die ons tijdelijk afknijpt houdt die
+  // blokkade anders alleen maar in stand. De wachttijd verdubbelt per
+  // mislukking tot maximaal 30s.
   if (Date.now() < navBackoffUntil) {
     if (!(routeGeomStop === cur && state.routeGeom)) rechteLijn();
     drawRoute(); updateNavCard();
     return;
   }
   try {
-    const route = await osrmRouteSnap(origin, cur);
-    state.routeGeom = route.geometry;
-    state.routeSteps = (route.legs && route.legs[0] && route.legs[0].steps) ? route.legs[0].steps : [];
-    routeGeomStop = cur;
+    const route = await osrmRouteSnap(origin, cur, headingHint());
+    // Is de stop intussen gewisseld (Klaar getikt tijdens de aanvraag)? Dan
+    // deze route niet meer tekenen; navLineAgain haalt de juiste op.
+    if (currentStop() !== cur) { navLineAgain = true; return; }
+    applyNavRoute(route, cur, origin);
     navFail = 0; navBackoffUntil = 0;
     navLineOrigin = origin; navLineTs = Date.now(); navLineStop = cur;
-    if (state.legInfo.length && state.legInfo[0].stop === cur) {
-      const delta = route.duration - state.legInfo[0].cumDur;
-      if (Math.abs(delta) > 5) state.legInfo.forEach(l => { l.cumDur += delta; });
-    }
   } catch (e) {
     navFail++;
     navBackoffUntil = Date.now() + Math.min(2000 * Math.pow(2, navFail - 1), 30000);
     // Hadden we al een echte route naar dezelfde stop? Die dan LATEN STAAN.
-    // Voorheen werd 'ie hier weggegooid en verving een rechte lijn een
-    // prima route, ook als er maar één aanvraag mislukte. Je rijdt naar
-    // hetzelfde adres, dus de vorige weg-route klopt nog vrijwel volledig;
-    // drawRouteClipped knipt 'm netjes mee op je huidige positie.
+    // Je rijdt naar hetzelfde adres, dus de vorige weg-route klopt nog
+    // vrijwel volledig; drawRouteClipped knipt 'm netjes mee.
     if (!(routeGeomStop === cur && state.routeGeom)) rechteLijn();
     navLineOrigin = origin; navLineTs = Date.now(); navLineStop = cur;
   }
@@ -1560,8 +1731,175 @@ async function updateNavLine() {
   }
 }
 
+/* ---------- VOLGENDE RIT ALVAST OPHALEN ----------
+   Nader je een stop, dan halen we de route van díe stop naar de volgende
+   alvast op. Tik je op "Klaar", dan staat de nieuwe route er meteen, ook bij
+   slecht bereik op dat moment. Vertrekpunt is het eindpunt van de huidige
+   route (het punt op de weg waar je stopt) met de richting waarin je daar
+   staat, zodat de route je vooruit stuurt in plaats van met "keren" begint.
+   Eén verzoek per stop, dat anders na "Klaar" toch gedaan moest worden. */
+let navPrefetch = null, prefetchBusy = false;
+function maybePrefetchNextLeg(cur, d) {
+  if (prefetchBusy || cur.isDepot || !lastPos) return;
+  if (d > Math.max(150, state.settings.notifyDist || 60)) return;
+  const pend = state.stops.filter(s => s.status === 'pending' && s.lat);
+  const next = pend[0] === cur ? pend[1] : null;
+  if (!next) return;
+  if (navPrefetch && navPrefetch.to === next && navPrefetch.fromStop === cur) return;
+  if (Date.now() < navBackoffUntil) return;
+  let from = { lat: cur.lat, lon: cur.lon }, bearing = null;
+  const c = state.routeGeom && state.routeGeom.coordinates;
+  if (routeGeomStop === cur && !routeIsStraight && c && c.length >= 2) {
+    const a = c[c.length - 2], b = c[c.length - 1];
+    from = { lat: b[1], lon: b[0] };
+    if (hav({ lat: a[1], lon: a[0] }, from) > 2) bearing = calcBearing({ lat: a[1], lon: a[0] }, from);
+  }
+  prefetchBusy = true;
+  osrmRouteSnap(from, next, bearing, 90)
+    .then(route => { navPrefetch = { fromStop: cur, from, to: next, route }; })
+    .catch(() => { navPrefetch = { fromStop: cur, from, to: next, route: null }; }) // niet blijven proberen
+    .finally(() => { prefetchBusy = false; });
+}
+
 /* ---------- CUSTOM GPS ICON (optioneel: plaats gps-icon.png in de app-map) ---------- */
 /* GPS-icoon via MapLibre HTML-marker (geen loadGpsIcon nodig) */
+
+/* ---------- KAARTSTIJL (build 55) ----------
+   OpenFreeMap "Liberty": dezelfde kaart als het oude "Bright", maar met
+   3D-gebouwen. Die zie je pas echt als de kaart in koersmodus kantelt.
+   We halen de stijl zelf op en passen hem aan voor we hem aan MapLibre
+   geven:
+   - overdag: de kleinste winkel- en horecapictogrammen eruit (rustiger beeld
+     tussen al die stops en huisnummers)
+   - 's nachts (donkere modus): dezelfde kaart omgekleurd naar een donkere
+     nachtkaart. De donkere stijlen van OpenFreeMap zelf zijn te
+     contrastloos om bij te rijden (wegen #181818 op #0c0c0c).
+   Lukt het ophalen niet, dan laadt MapLibre gewoon de stijl van de server.
+   De service worker bewaart het stijlbestand met de tiles, dus offline werkt
+   het ook. */
+const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const NAV_PITCH = 45;            // kanteling in koersmodus (graden)
+let baseStyle = null, baseStyleP = null;
+function loadBaseStyle() {
+  if (baseStyle) return Promise.resolve(baseStyle);
+  if (!baseStyleP) {
+    baseStyleP = fetchT(MAP_STYLE_URL, 8000)
+      .then(r => r.ok ? r.json() : null)
+      .then(j => { if (j && Array.isArray(j.layers)) baseStyle = j; baseStyleP = null; return baseStyle; })
+      .catch(() => { baseStyleP = null; return null; });
+  }
+  return baseStyleP;
+}
+const STYLE_HIDE = new Set(['poi_r20', 'poi_r7', 'natural_earth']);
+function mapStyle(dark) {
+  if (!baseStyle) return MAP_STYLE_URL;
+  const s = JSON.parse(JSON.stringify(baseStyle));
+  s.layers = s.layers.filter(l => !STYLE_HIDE.has(l.id) && !(dark && l.id === 'road_area_pattern'));
+  if (dark) s.layers.forEach(darkLayer);
+  return s;
+}
+// Nachtkaart: elke laag op soort en naam omkleuren. Wegen blijven in een
+// duidelijke grijstrap (hoe groter de weg, hoe lichter), water donkerblauw,
+// groen bijna zwart-groen, tekst licht met een donkere rand.
+function darkLayer(l) {
+  const p = l.paint || (l.paint = {}), id = l.id;
+  if (l.type === 'background') p['background-color'] = '#15171a';
+  else if (l.type === 'fill') {
+    if (id === 'water') p['fill-color'] = '#10233a';
+    else if (/wood|grass|park|pitch|cemetery|wetland/.test(id)) p['fill-color'] = '#17211a';
+    else if (/building/.test(id)) { p['fill-color'] = '#25282d'; p['fill-outline-color'] = '#30343a'; }
+    else p['fill-color'] = '#1b1e22';
+  } else if (l.type === 'fill-extrusion') {
+    p['fill-extrusion-color'] = '#2b2f35'; p['fill-extrusion-opacity'] = 0.9;
+  } else if (l.type === 'line') {
+    let c = '#454a52';                                      // straten, erven, opritten
+    if (/water/.test(id)) c = '#1d3a5a';
+    else if (/casing/.test(id)) c = '#0b0c0e';
+    else if (/rail/.test(id)) c = '#3a3d42';
+    else if (/boundary/.test(id)) c = '#4a4d52';
+    else if (/path_pedestrian/.test(id)) c = '#363a40';
+    else if (/aeroway/.test(id)) c = '#2b2e33';
+    else if (/park_outline/.test(id)) c = '#1f2b22';
+    else if (/motorway/.test(id)) c = '#8a7550';
+    else if (/trunk_primary/.test(id)) c = '#75684f';
+    else if (/secondary_tertiary/.test(id)) c = '#5c6169';
+    p['line-color'] = c;
+  } else if (l.type === 'symbol') {
+    if (l.layout && l.layout['text-field']) {
+      p['text-color'] = /water/.test(id) ? '#6f8fb3' : /poi|airport/.test(id) ? '#9a958d' : '#dcd9d3';
+      p['text-halo-color'] = '#0e0f11';
+      if (p['text-halo-width'] == null) p['text-halo-width'] = 1.2;
+    }
+    if (/poi/.test(id)) p['icon-opacity'] = 0.7;
+  }
+}
+// Kleuren van onze eigen lagen. Blauw voor de route: rood is in deze app de
+// primaire actie, geel de bus zelf. Blauw is op elke navigatiekaart de route.
+function navColors() {
+  return state.settings.darkMode
+    ? { route: '#4d8ffb', casing: '#0a2350', hnr: '#aab3be', hnrHalo: '#111316', acc: '#4d8ffb' }
+    : { route: '#1a6fe0', casing: '#0b3f8a', hnr: '#3b4654', hnrHalo: '#ffffff', acc: '#2563eb' };
+}
+// Breedte in pixels per zoomniveau. De afslagpijl is net iets smaller dan de
+// route, met een donkere rand, zodat hij er duidelijk bovenop ligt.
+const ROUTE_W = ['interpolate', ['linear'], ['zoom'], 12, 4, 15, 6, 17, 9, 19, 14, 21, 20];
+const ROUTE_CASING_W = ['interpolate', ['linear'], ['zoom'], 12, 6, 15, 9, 17, 13, 19, 19, 21, 26];
+const ARROW_STOPS = [12, 3, 15, 5, 17, 8, 19, 12, 21, 18];
+const ARROW_W = ['interpolate', ['linear'], ['zoom'], ...ARROW_STOPS];
+const ARROW_CASING_W = ['interpolate', ['linear'], ['zoom'], ...ARROW_STOPS.map((v, i) => i % 2 ? v + 4 : v)];
+function arrowPx(z) {
+  const S = ARROW_STOPS;
+  if (z <= S[0]) return S[1];
+  for (let i = 0; i < S.length - 2; i += 2) if (z <= S[i + 2]) return S[i + 1] + (S[i + 3] - S[i + 1]) * (z - S[i]) / (S[i + 2] - S[i]);
+  return S[S.length - 1];
+}
+const EMPTY_LINE = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } };
+const EMPTY_FC = { type: 'FeatureCollection', features: [] };
+/* Onze lagen (route, afslagpijl, nauwkeurigheidscirkel, huisnummers). Bij
+   elke stijlwissel (donkere modus aan/uit) gooit MapLibre alle lagen weg,
+   dus dit draait op elke 'style.load' en zet alles terug met de laatste
+   data. */
+function ensureNavLayers() {
+  if (!map) return;
+  const C = navColors();
+  try {
+    addAllHouseNumbers();
+    if (!map.getSource('route')) {
+      map.addSource('route', { type: 'geojson', data: EMPTY_LINE });
+      map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': C.casing, 'line-width': ROUTE_CASING_W } });
+      map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': C.route, 'line-width': ROUTE_W } });
+    }
+    if (!map.getSource('man-arrow')) {
+      map.addSource('man-arrow', { type: 'geojson', data: EMPTY_FC });
+      const isLine = ['==', ['geometry-type'], 'LineString'], isPoly = ['==', ['geometry-type'], 'Polygon'];
+      map.addLayer({ id: 'man-arrow-casing', type: 'line', source: 'man-arrow', filter: isLine, layout: { 'line-join': 'round', 'line-cap': 'butt' }, paint: { 'line-color': '#1a1917', 'line-width': ARROW_CASING_W } });
+      map.addLayer({ id: 'man-arrow-head-casing', type: 'line', source: 'man-arrow', filter: isPoly, layout: { 'line-join': 'round' }, paint: { 'line-color': '#1a1917', 'line-width': 4 } });
+      map.addLayer({ id: 'man-arrow-line', type: 'line', source: 'man-arrow', filter: isLine, layout: { 'line-join': 'round', 'line-cap': 'butt' }, paint: { 'line-color': '#ffffff', 'line-width': ARROW_W } });
+      map.addLayer({ id: 'man-arrow-head', type: 'fill', source: 'man-arrow', filter: isPoly, paint: { 'fill-color': '#ffffff' } });
+    }
+    if (!map.getSource('gps-acc')) {
+      map.addSource('gps-acc', { type: 'geojson', data: { type: 'Feature', properties: { acc: 20 }, geometry: { type: 'Point', coordinates: [6.13, 52.35] } } });
+      map.addLayer({ id: 'gps-acc', type: 'circle', source: 'gps-acc', paint: { 'circle-color': C.acc, 'circle-opacity': 0.12, 'circle-pitch-alignment': 'map', 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 10, 0, 20, ['/', ['get', 'acc'], 0.075]], 'circle-stroke-width': 1, 'circle-stroke-color': C.acc, 'circle-stroke-opacity': 0.4 } });
+    }
+  } catch (e) { console.warn('Kaartlagen toevoegen mislukt:', e.message); }
+  // Laatste data terugzetten
+  clipGeom = null; manArrowKey = null;
+  drawRoute();
+  if (navDisp) drawRouteClipped(navDisp.lat, navDisp.lon);
+  drawManeuverArrow(lastNM);
+}
+// Donkere modus aan/uit: de kaart wisselt mee
+function applyMapStyle() {
+  const dark = !!state.settings.darkMode;
+  if (map && (map._rfDark !== dark || map._rfFull !== !!baseStyle)) {
+    map._rfDark = dark; map._rfFull = !!baseStyle;
+    map.setStyle(mapStyle(dark), { diff: false });
+  }
+  if (previewMap && (previewMap._rfDark !== dark || previewMap._rfFull !== !!baseStyle)) {
+    previewMap._rfDark = dark; previewMap._rfFull = !!baseStyle;
+    previewMap.setStyle(mapStyle(dark), { diff: false });
+  }
+}
 
 /* ---------- KAART (MapLibre GL) ---------- */
 function mapCenter() {
@@ -1573,23 +1911,34 @@ function mapCenter() {
   map.easeTo({
     center: [lastPos.lon, lastPos.lat],
     bearing: trackMode === 'heading' ? (lastHeading || 0) : 0,
+    pitch: navPitchTarget(),
+    // Bij de start staat de kaart nog uitgezoomd op de hele rit: meteen naar
+    // rijzoom, anders zie je de eerste straten niet
+    zoom: Math.max(map.getZoom(), state.settings.preferredZoom || 16),
     offset: [0, 0.365 * screenH],
     duration: 800,
     essential: true
   });
 }
+function navPitchTarget() { return (trackMode === 'heading' && state.settings.tilt !== false) ? NAV_PITCH : 0; }
 
 function initMap() {
   if (map) { drawStops(); drawRoute(); return; }
+  const dark = !!state.settings.darkMode;
   map = new maplibregl.Map({
     container: 'map',
-    style: 'https://tiles.openfreemap.org/styles/bright',
+    style: mapStyle(dark),
     center: [6.13, 52.35],
     zoom: state.settings.preferredZoom || 13,
     bearing: 0,
     pitch: 0,
+    maxPitch: 60,
     attributionControl: false
   });
+  map._rfDark = dark; map._rfFull = !!baseStyle;
+  // Stijl nog niet binnen (eerste start, trage verbinding)? Dan zodra hij er
+  // is alsnog de aangepaste versie laden.
+  if (!baseStyle) loadBaseStyle().then(s => { if (s) applyMapStyle(); });
   // Eigen minimale attributie i.p.v. maplibregl.AttributionControl: die
   // standaard-control klapt bij het laden zichtbaar open/dicht (compact-
   // animatie) voordat hij inklapt. Onze versie staat vanaf frame 1 dicht en
@@ -1606,16 +1955,9 @@ function initMap() {
     },
     onRemove() {}
   }, 'bottom-right');
-  map.on('load', () => {
-    // Route-lijn als GeoJSON layer
-    map.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } } });
-    map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#d40511', 'line-width': 7, 'line-opacity': 0.85 } });
-    // Accuracy-cirkel als puls
-    map.addSource('gps-acc', { type: 'geojson', data: { type: 'Feature', properties: { acc: 20 }, geometry: { type: 'Point', coordinates: [6.13, 52.35] } } });
-    map.addLayer({ id: 'gps-acc', type: 'circle', source: 'gps-acc', paint: { 'circle-color': '#2563eb', 'circle-opacity': 0.12, 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 10, 0, 20, ['/', ['get', 'acc'], 0.075]], 'circle-stroke-width': 1, 'circle-stroke-color': '#2563eb', 'circle-stroke-opacity': 0.4 } });
-    addAllHouseNumbers();
-    drawStops(); drawRoute();
-  });
+  // Onze lagen op elke (nieuwe) stijl; markers zijn DOM en blijven gewoon staan
+  map.on('style.load', ensureNavLayers);
+  map.on('load', () => { drawStops(); drawRoute(); });
   const withPos = state.stops.filter(s => s.lat);
   if (withPos.length) {
     const lons = withPos.map(s => s.lon), lats = withPos.map(s => s.lat);
@@ -1694,7 +2036,7 @@ function addAllHouseNumbers() {
       id: 'all-hnr', type: 'symbol', source: srcId, 'source-layer': 'housenumber', minzoom: 13,
       layout: { 'text-field': ['coalesce', ['get', 'housenumber'], ['get', 'addr:housenumber']],
         'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 7, 15, 8, 17, 9.5, 19, 11], 'text-allow-overlap': false, 'text-ignore-placement': false, 'text-padding': 1 },
-      paint: { 'text-color': '#3b4654', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 }
+      paint: { 'text-color': navColors().hnr, 'text-halo-color': navColors().hnrHalo, 'text-halo-width': 1.5 }
     });
   } catch (e) {}
   applyAllHnrVisibility();
@@ -1769,13 +2111,52 @@ function drawRouteClipped(lat, lon) {
   src.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
 }
 
+/* ---------- AFSLAGPIJL OP DE WEG ----------
+   Zoals in een echte navigatie: binnen 350 m van een afslag ligt er een witte
+   pijl over de route, van 30 m vóór de bocht tot 22 m erna. Zo zie je
+   meteen WELKE zijstraat het is, ook als er twee vlak na elkaar komen. */
+let manArrowKey = null, manArrowGeom = null, lastNM = null;
+function drawManeuverArrow(nm) {
+  if (!map) return;
+  const src = map.getSource('man-arrow');
+  if (!src) return;
+  const t = nm && nm.step && nm.step.maneuver ? nm.step.maneuver.type : null;
+  const show = nm && nm.dist < 350 && t !== 'arrive' && routeCum && routeCumGeom === state.routeGeom;
+  // De pijlpunt is in meters getekend; bij een andere zoom opnieuw maken
+  const zr = Math.round(map.getZoom() * 2) / 2;
+  const key = show ? nm.idx + '@' + zr : -1;
+  if (key === manArrowKey && manArrowGeom === state.routeGeom) return;
+  manArrowKey = key; manArrowGeom = state.routeGeom;
+  if (!show) { src.setData(EMPTY_FC); return; }
+  const m = nm.prog, pts = [];
+  for (let p = Math.max(0, m - 30); p <= Math.min(routeTotal, m + 22); p += 2) {
+    const q = pointAtProgress(p);
+    if (q) pts.push([q.lon, q.lat]);
+  }
+  if (pts.length < 3) { src.setData(EMPTY_FC); return; }
+  // Pijlpunt: ongeveer 2,6x zo breed als de steel, in de richting van het
+  // laatste stukje. Maat in pixels omgerekend naar meters op deze zoom.
+  const a = pts[pts.length - 2], b = pts[pts.length - 1];
+  const kx = Math.cos(b[1] * Math.PI / 180);
+  const mpp = 156543.03 * kx / Math.pow(2, zr);
+  const half = (arrowPx(zr) * 1.3 + 2) * mpp, len = half * 1.5;
+  let hx = (b[0] - a[0]) * kx, hy = b[1] - a[1];
+  const L = Math.hypot(hx, hy) || 1; hx /= L; hy /= L;
+  const off = (fx, fy) => [b[0] + fx / (MPD * kx), b[1] + fy / MPD];
+  const tip = off(hx * len, hy * len), lft = off(-hy * half, hx * half), rgt = off(hy * half, -hx * half);
+  src.setData({ type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } },
+    { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[lft, tip, rgt, lft]] } }
+  ] });
+}
+
 /* ---------- GPS & AUTO-AFVINKEN ---------- */
 let gpsRetryTimer = null, gpsLost = false;
 function startGPS() {
   if (!navigator.geolocation) { $('navMeta').textContent = 'Geen GPS op dit apparaat'; return; }
   if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
   watchId = navigator.geolocation.watchPosition(onPos, gpsError,
-    { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 });
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 });
   requestWakeLock();
 }
 function gpsError(e) {
@@ -1807,7 +2188,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && watchId !== null) requestWakeLock();
 });
 
-let spdEma = null, lastSpdFix = null, accBad = 0, accWarned = false;
+let spdEma = null, accBad = 0, accWarned = false;
 // Snelheidsgeschiedenis voor de grafiek (laatste minuut, {t,kmh} per fix)
 let spdHistory = [], spdGraphState = null, spdScrubActive = false;
 let saveNextZoom = false;
@@ -1816,42 +2197,20 @@ let navExpanded = false;
 let limitVal = null, limitPos = null, limitTs = 0, limitBusy = false;
 
 function onPos(p) {
-  // Kalman-filter over de ruwe fix: onnauwkeurige pings wegen nauwelijks mee
-  const kf = kalmanPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.timestamp || Date.now());
-  const newPos = { lat: kf.lat, lon: kf.lon, acc: p.coords.accuracy };
-  // Smooth GPS interpolation: beweeg vloeiend van vorige naar nieuwe positie
-  if (lastPos && map) {
-    // Start de interpolatie vanaf de positie die NU op het scherm staat,
-    // niet vanaf de vorige fix — dat terugspringen veroorzaakte het schokken.
-    interpFrom = interpCur ? { lat: interpCur.lat, lon: interpCur.lon } : { lat: lastPos.lat, lon: lastPos.lon };
-    interpTo = { lat: newPos.lat, lon: newPos.lon };
-    interpStart = Date.now();
-    interpDur = Math.min(3000, Math.max(500, (p.timestamp - (lastPos._ts || p.timestamp)) * 0.8));
-    if (!interpRaf) smoothMarker();
-  }
-  lastPos = newPos;
-  lastPos._ts = p.timestamp || Date.now();
+  const c = p.coords;
+  const ts = p.timestamp || Date.now();
+  // Positie en snelheid samen gefilterd, doorgerekend naar NU (zie gfUpdate)
+  const est = gfUpdate(c, ts);
+  lastPos = { lat: est.lat, lon: est.lon, acc: c.accuracy, _ts: ts };
 
-  // heading (rijrichting) — voor heading-up kaart
-  // Bearing: alleen updaten bij voldoende beweging (>3 km/h = ~0.8 m/s)
-  const spd = p.coords.speed;
-  const movingFast = spd != null ? spd > 0.8 : (interpFrom && interpTo && hav(interpFrom, interpTo) > 5);
-  if (movingFast) {
-    let rawBearing = null;
-    if (p.coords.heading != null && !isNaN(p.coords.heading)) {
-      rawBearing = p.coords.heading;
-    } else if (interpFrom && interpTo && hav(interpFrom, interpTo) > 5) {
-      rawBearing = calcBearing(interpFrom, interpTo);
-    }
-    if (rawBearing != null) {
-      bearingSmooth = smoothBearing(bearingSmooth, rawBearing, BEARING_ALPHA);
-      lastHeading = bearingSmooth;
-    }
-  }
-  // Kaartrotatie wordt vloeiend afgehandeld in mapCenter() (heading + noord).
-  // Niet meer direct setBearing hier: dat veroorzaakte het schokkerige dubbel draaien.
+  // Rijrichting: uit de gefilterde snelheid zodra je echt rijdt (die is
+  // stabiel en loopt niet achter), de koers van de chip bij het optrekken.
+  // Stilstand: de laatste koers vasthouden, anders draait de kaart rond.
+  const vf = gfSpeed();
+  if (vf > 1.2) lastHeading = (Math.atan2(gf.x[1], gf.y[1]) * 180 / Math.PI + 360) % 360;
+  else if (c.heading != null && !isNaN(c.heading) && c.speed > 0.8) lastHeading = c.heading;
 
-  if (p.coords.accuracy > 150) {
+  if (c.accuracy > 150) {
     if (++accBad >= 3 && !accWarned) {
       accWarned = true;
       $('accWarn').textContent = 'Zet Exacte locatie aan: tik in Safari op "aA" → Websiteinstellingen → Locatie, of via Instellingen → Privacy → Locatievoorzieningen → Safari-websites → Exacte locatie. (Tik om te sluiten)';
@@ -1860,15 +2219,13 @@ function onPos(p) {
     }
   } else { accBad = 0; $('accWarn').style.display = 'none'; }
 
-  let v = (p.coords.speed != null && p.coords.speed >= 0) ? p.coords.speed : null;
+  // Snelheid: de Doppler-snelheid van de chip als die er is (direct en
+  // nauwkeurig), anders die van het filter. Nauwelijks nog gedempt: het oude
+  // gemiddelde liep zelf ook een paar seconden achter.
+  const v = (c.speed != null && c.speed >= 0 && !isNaN(c.speed)) ? c.speed : vf;
   const now = Date.now();
-  if (v === null && lastSpdFix) {
-    const dt = (now - lastSpdFix.t) / 1000;
-    if (dt > 0.5 && dt < 10) v = hav(lastPos, lastSpdFix) / dt;
-  }
-  lastSpdFix = { lat: lastPos.lat, lon: lastPos.lon, t: now };
-  if (v !== null) {
-    spdEma = spdEma === null ? v : spdEma * 0.6 + v * 0.4;
+  spdEma = spdEma === null ? v : spdEma * 0.3 + v * 0.7;
+  {
     const kmh = Math.round(spdEma * 3.6);
     $('speedBox').style.display = 'flex';
     $('spdV').textContent = kmh;
@@ -1895,32 +2252,48 @@ function onPos(p) {
     gpsImg.onerror = () => { el.innerHTML = '<svg viewBox="0 0 24 24" style="width:32px;height:32px"><path fill="#d40511" stroke="#fff" stroke-width="1.2" d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>'; };
     gpsMarker = new maplibregl.Marker({ element: el, anchor: 'center', rotationAlignment: 'map', rotation: 0 })
       .setLngLat([lastPos.lon, lastPos.lat]).addTo(map);
-    interpFrom = null; interpCur = null; dispHeading = null;
+    interpCur = null; dispHeading = null;
   }
   // Pijl-rotatie gebeurt gedempt in smoothMarker; alleen hier zetten als de loop niet draait
   if (lastHeading != null && !interpRaf) gpsMarker.setRotation(lastHeading);
   // Accuracy-cirkel via GeoJSON source
   const accSrc = map.getSource('gps-acc');
   if (accSrc) accSrc.setData({ type: 'Feature', properties: { acc: lastPos.acc }, geometry: { type: 'Point', coordinates: [lastPos.lon, lastPos.lat] } });
-  // GPS-centrering: eerste fix via easeTo, daarna volgt de camera per frame mee
-  if (!interpRaf) mapCenter();
+  // Eerste fix: één zachte easeTo, daarna volgt de camera per frame mee
+  if (!interpRaf) { mapCenter(); smoothMarker(); }
   if (gpsLost) { gpsLost = false; updateNavCard(); }
 
   const cur = currentStop();
-  if (cur && cur.lat && (navLineStop !== cur ||
-      (navLineOrigin && hav(lastPos, navLineOrigin) > 30 && Date.now() - navLineTs > 5000))) {
-    navLineStop = cur; navLineTs = Date.now();
-    updateNavLine();
-  }
   if (cur && cur.lat) {
+    /* Wanneer een nieuwe route? Voorheen bij elke 30 m die je reed (elke
+       ~5 s een verzoek), ook als je keurig de route volgde. Dat was het
+       grootste deel van alle verkeer naar de gratis routeserver, en precies
+       waardoor die ons afknepen en er rechte lijnen verschenen. Nu alleen:
+       een andere stop, echt van de route af (zie smoothMarker), of als we
+       nog geen echte route hebben. */
+    const nowT = Date.now();
+    const geenRoute = !state.routeGeom || routeGeomStop !== cur;
+    if (navLineStop !== cur ||
+        (geenRoute && nowT - navLineTs > 5000) ||
+        (routeIsStraight && nowT - navLineTs > 8000) ||
+        (offRouteSince && nowT - offRouteSince > 2500 && nowT - navLineTs > 6000)) {
+      const reden = navLineStop !== cur ? 'stop' : (offRouteSince ? 'reroute' : 'retry');
+      navLineStop = cur; navLineTs = nowT;
+      updateNavLine(reden);
+    }
     const d = hav(lastPos, cur);
-    $('navDist').firstChild.textContent = d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m';
+    // Afstand en tijd langs de WEG zolang je de route volgt (de oude
+    // hemelsbrede afstand gaf bij een omweg een getal dat niet klopte)
+    const dr = routeRemaining(cur);
+    $('navDist').firstChild.textContent = fmtStopDist(dr != null ? dr : d);
+    $('navEta').textContent = etaLabel(cur);
     // Afslag-aanwijzing bij elke GPS-fix bijwerken, zodat de afstand tot de
-    // bocht echt aftelt. Voorheen ververste die alleen als de navigatielijn
-    // opnieuw werd opgehaald, dus stond er soms minutenlang dezelfde afstand.
+    // bocht echt aftelt.
     updateTurnRow();
+    voiceTick();
+    maybePrefetchNextLeg(cur, d);
     const notifyD = state.settings.notifyDist || 60;
-    if (d <= notifyD && popStop !== cur) { popStop = cur; if (!cur.isDepot) showArrivePop(cur); }
+    if (d <= notifyD && popStop !== cur) { popStop = cur; if (!cur.isDepot) { showArrivePop(cur); announceArrival(cur); } }
     if (d > notifyD * 2.2 && popStop === cur) hideArrivePop();
     if (cur.isDepot && d <= 200) {
       // Terug op het depot: rit automatisch afronden en overzicht tonen
@@ -1934,77 +2307,78 @@ function onPos(p) {
   }
 }
 
-/* ---------- SMOOTH GPS INTERPOLATIE ---------- */
+/* ---------- ANIMATIELUS: PIJL, CAMERA EN ROUTELIJN ----------
+   Per frame: waar staat de bus NU volgens het filter, ligt dat op de route,
+   en zo ja, waar op de route. Geen interpolatie meer van de vorige naar de
+   laatste fix (die liep per definitie een fix-periode achter). */
+let offRouteSince = 0;      // sinds wanneer je aantoonbaar van de route af rijdt
+let routeStartGap = 0;      // afstand van de aanvraagpositie tot het begin van de route
+let routeIsStraight = false; // staat er alleen een noodlijn (rechte lijn)?
+let navDisp = null;          // laatst getekende positie (voor tests en de puck)
 function smoothMarker() {
-  if (!gpsMarker || !interpFrom || !interpTo) { interpRaf = null; return; }
-  const elapsed = (Date.now() - interpStart) / 1000;
-  const dur = interpDur / 1000;
-  let lat, lon;
-  if (elapsed <= dur) {
-    const p = elapsed / dur;
-    lat = interpFrom.lat + (interpTo.lat - interpFrom.lat) * p;
-    lon = interpFrom.lon + (interpTo.lon - interpFrom.lon) * p;
-  } else {
-    // Dead reckoning: doorrij in dezelfde richting na de laatste GPS-fix (max 3s)
-    const extra = Math.min(elapsed - dur, 3.0);
-    const vLat = (interpTo.lat - interpFrom.lat) / dur;
-    const vLon = (interpTo.lon - interpFrom.lon) / dur;
-    lat = interpTo.lat + vLat * extra;
-    lon = interpTo.lon + vLon * extra;
-  }
-  // Onthoud de ruwe geïnterpoleerde positie: de volgende GPS-fix start hier verder
-  interpCur = { lat, lon };
-
-  // Frame-tijd (voor framerate-onafhankelijke demping en voortgang)
+  if (!gpsMarker || !gf.ok) { interpRaf = null; return; }
+  const nowMs = Date.now();
   const nowM = performance.now();
-  const dtf = smLastTs ? Math.min((nowM - smLastTs) / 1000, 0.1) : 1 / 60;
+  // Echte frametijd, ook als de telefoon even hapert (tot 0,5 s): met een
+  // kleinere grens liep de voortgang langs de route bij elke hapering achter.
+  const dtf = smLastTs ? Math.min((nowM - smLastTs) / 1000, 0.5) : 1 / 60;
   smLastTs = nowM;
+  const dp = gfDisplayXY(nowMs), free = gfToLL(dp.x, dp.y);
+  interpCur = free;
+  const rp = gfPredictXY(nowMs), raw = gfToLL(rp.x, rp.y);
+  const spd = gfSpeed();
 
   // MAP MATCHING zoals echte navigatie-apps: de stip rijdt over de routelijn
-  // op basis van snelheid; de GPS stuurt alleen de voortgang zachtjes bij.
-  // Aan bij < 35 m van de route, pas uit na > 55 m gedurende 3 s (hysterese).
-  let dLat = lat, dLon = lon, roadBearing = null;
-  const proj = trackMode !== 'free' ? projectOnRoute(lat, lon, matchOn ? routeProg : null) : null;
+  // op basis van snelheid; de voorspelde positie stuurt de voortgang bij.
+  // Aan bij < 30 m van de route, uit na > 45 m gedurende 2,5 s (hysterese).
+  let dLat = free.lat, dLon = free.lon, roadBearing = null;
+  const proj = projectOnRoute(raw.lat, raw.lon, matchOn ? routeProg : null);
   if (proj) {
     if (matchOn) {
-      if (proj.dist > 55) { offRouteT += dtf; if (offRouteT > 3) { matchOn = false; routeProg = null; } }
+      if (proj.dist > 45) { offRouteT += dtf; if (offRouteT > 2.5) { matchOn = false; routeProg = null; } }
       else offRouteT = 0;
-    } else if (proj.dist < 35) { matchOn = true; offRouteT = 0; routeProg = proj.prog; }
-  } else { matchOn = false; routeProg = null; }
-  snapBlend += (matchOn ? 1 : -1) * dtf * 2.5;
+    } else if (proj.dist < 30) { matchOn = true; offRouteT = 0; routeProg = proj.prog; }
+    // Van de route af? Dan vraagt onPos een nieuwe aan. Niet als je nog vóór
+    // het begin staat: de route begint op de dichtstbijzijnde weg, en vanaf
+    // een parkeerplaats of oprit ben je daar vanzelf even verder vandaan.
+    const voorStart = proj.prog < 5 && proj.dist < routeStartGap + 30;
+    if (proj.dist > 45 && spd > 1.5 && !voorStart && !routeIsStraight) { if (!offRouteSince) offRouteSince = nowMs; }
+    else offRouteSince = 0;
+  } else { matchOn = false; routeProg = null; offRouteSince = 0; }
+  // Niet op een noodlijn plakken: die loopt dwars door de huizen
+  const snapOn = matchOn && trackMode !== 'free' && !routeIsStraight;
+  snapBlend += (snapOn ? 1 : -1) * dtf * 2.5;
   snapBlend = snapBlend < 0 ? 0 : snapBlend > 1 ? 1 : snapBlend;
   if (matchOn && routeProg != null && proj) {
-    routeProg += (spdEma || 0) * dtf;                              // dead reckoning: rijd mee op snelheid
-    routeProg += (proj.prog - routeProg) * (1 - Math.exp(-dtf * 1.2)); // zachte GPS-correctie (ook achteruit)
+    if (Math.abs(proj.prog - routeProg) > 80) routeProg = proj.prog; // echte sprong: niet glijden
+    // vooruit met de snelheid langs de weg, en zacht naar de voorspelde
+    // positie. Die is zelf al 'nu', dus dit veroorzaakt geen achterstand.
+    const b = proj.bearing * Math.PI / 180;
+    const vAlong = Math.max(0, gf.x[1] * Math.sin(b) + gf.y[1] * Math.cos(b));
+    routeProg += vAlong * dtf;
+    routeProg += (proj.prog - routeProg) * (1 - Math.exp(-dtf * 3));
     if (routeProg < 0) routeProg = 0; else if (routeProg > routeTotal) routeProg = routeTotal;
-    const pt = pointAtProgress(routeProg);
-    if (pt) {
-      dLat = lat + (pt.lat - lat) * snapBlend;
-      dLon = lon + (pt.lon - lon) * snapBlend;
-      if (snapBlend > 0.5) roadBearing = pt.bearing;
+    if (snapBlend > 0) {
+      const pt = pointAtProgress(routeProg);
+      if (pt) {
+        dLat = free.lat + (pt.lat - free.lat) * snapBlend;
+        dLon = free.lon + (pt.lon - free.lon) * snapBlend;
+        if (snapBlend > 0.5) roadBearing = pt.bearing;
+      }
     }
   }
 
   // Getoonde koers: op de route = de richting van de routelijn (stabiel),
-  // daarbuiten de GPS-koers. Per frame gedempt: geen trillende pijl of kaart.
+  // daarbuiten de rijrichting. Per frame gedempt: geen trillende pijl of kaart.
   const hdgTarget = roadBearing != null ? roadBearing : lastHeading;
   if (hdgTarget != null) {
     dispHeading = dispHeading == null ? hdgTarget : lerpBearing(dispHeading, hdgTarget, 1 - Math.exp(-dtf * 5));
   }
+  navDisp = { lat: dLat, lon: dLon };
 
-  // Render-throttle voor de accu: de kaart 60x/s laten hertekenen (setData +
-  // easeTo, elk frame) is op een telefoon in een houder pure verspilling —
-  // het oog ziet geen verschil bij ~30fps in een auto. Sta je (bijna) stil,
-  // bijvoorbeeld tijdens een bezorgstop, dan wordt er zelfs nog maar zo'n
-  // 1x per seconde bijgewerkt, tot je écht weer meer dan ~1,5 m verplaatst
-  // bent. De interpolatie/voortgangsberekening hierboven blijft wel elk
-  // frame lopen zodat de getoonde positie bij het weer optrekken meteen
-  // weer klopt, alleen het duurdere kaart-schrijfwerk wordt overgeslagen.
+  // Render-throttle voor de accu: ~40 fps tijdens het rijden, 2x per seconde
+  // als je stilstaat. De berekening hierboven loopt wel elk frame door.
   const nowR = performance.now();
-  // Drempels wat ruimer gezet dan in build 39: ~40fps tijdens het rijden
-  // (i.p.v. 30) voelt weer echt vloeiend, en bij stilstand 2x/s (i.p.v. ~1x)
-  // zodat het ook bij het langzaam aanrijden van een stop niet stroef oogt.
-  // "Bijna stil" vraagt nu ook echt stilstand (0,3 m/s ≈ 1 km/u).
   const nearlyStill = (spdEma || 0) < 0.3 && smLastRenderPos && hav(smLastRenderPos, { lat: dLat, lon: dLon }) < 1.0;
   const minRenderDt = nearlyStill ? 450 : 24;
   if (nowR - smRenderLastTs >= minRenderDt) {
@@ -2065,10 +2439,15 @@ function updateCamera(lat, lon) {
   camLastTs = now;
   const target = trackMode === 'heading' ? (dispHeading != null ? dispHeading : (lastHeading || 0)) : 0;
   // exponentiële demping: ~90% van de draai in ±0,6 s, onafhankelijk van framerate
+  if (camBearing == null) camPitch = map.getPitch();
   camBearing = lerpBearing(camBearing == null ? map.getBearing() : camBearing, target, 1 - Math.exp(-dt * 4));
+  // Kantelen in koersmodus (vooruitkijken over de weg), plat in noordmodus.
+  // Zacht overgaan, zelfde demping als het draaien.
+  camPitch += (navPitchTarget() - camPitch) * (1 - Math.exp(-dt * 3));
   const opts = {
     center: [lon, lat],
     bearing: camBearing,
+    pitch: camPitch,
     offset: [0, 0.365 * map.getContainer().clientHeight],
     duration: 0,
     essential: true
@@ -2081,35 +2460,6 @@ function updateCamera(lat, lon) {
   map.easeTo(opts);
 }
 
-
-/* ---------- SNAP NAAR DE WEG ----------
-   Projecteer de GPS-positie op de getekende routelijn. Staat de positie maar
-   iets naast de weg (< 30 m), dan tonen we de marker op de weg zodat marker en
-   navigatielijn samenvallen. Verder weg = niet snappen (echte afwijking blijft zichtbaar). */
-function snapToRoute(lat, lon) {
-  const g = state.routeGeom;
-  if (!g || !g.coordinates || g.coordinates.length < 2) return null;
-  const c = g.coordinates;
-  const kx = Math.cos(lat * Math.PI / 180);
-  const px = lon * kx, py = lat;
-  let bestLon = 0, bestLat = 0, bestD2 = Infinity, bestI = 0;
-  for (let i = 0; i < c.length - 1; i++) {
-    const ax = c[i][0] * kx, ay = c[i][1], bx = c[i + 1][0] * kx, by = c[i + 1][1];
-    const dx = bx - ax, dy = by - ay;
-    const len2 = dx * dx + dy * dy;
-    let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const sx = ax + dx * t, sy = ay + dy * t;
-    const ex = px - sx, ey = py - sy;
-    const d2 = ex * ex + ey * ey;
-    if (d2 < bestD2) { bestD2 = d2; bestLon = sx / kx; bestLat = sy; bestI = i; }
-  }
-  // Richting van het weg-segment: stabiele koers voor kaartrotatie (rondt af op de weg)
-  const bearing = calcBearing(
-    { lat: c[bestI][1], lon: c[bestI][0] },
-    { lat: c[bestI + 1][1], lon: c[bestI + 1][0] });
-  return { lat: bestLat, lon: bestLon, dist: Math.sqrt(bestD2) * 111320, bearing };
-}
 
 /* ---------- MAP MATCHING: POSITIE LANGS DE ROUTE ----------
    Zoals echte navigatie-apps (Google Maps, Mapbox): de stip beweegt ALLEEN
@@ -2729,10 +3079,12 @@ function cycleFabCenter() {
     const z = Math.max(map.getZoom(), 16);
     const screenH = map.getContainer().clientHeight;
     camAnimUntil = Date.now() + 500; camBearing = null; // camera-loop even laten wachten
+    const at = navDisp || lastPos;
     map.easeTo({
-      center: [lastPos.lon, lastPos.lat],
+      center: [at.lon, at.lat],
       zoom: z,
-      bearing: trackMode === 'heading' ? (lastHeading || 0) : 0,
+      bearing: trackMode === 'heading' ? (dispHeading != null ? dispHeading : (lastHeading || 0)) : 0,
+      pitch: navPitchTarget(),
       offset: [0, 0.365 * screenH],
       duration: 500,
       essential: true
@@ -2817,7 +3169,7 @@ function updateNavCard() {
     $('navStreet').innerHTML = ic('home') + ' Terug naar het depot';
     $('navMeta').textContent = cur.street;
     const liDep = state.legInfo.find(l => l.stop === cur);
-    $('navEta').textContent = liDep ? fmtEta(liDep.cumDur) : '';
+    $('navEta').textContent = liDep ? etaLabel(cur) : '';
     if (!lastPos) $('navDist').firstChild.textContent = '—';
     $('pkgWarn').style.display = 'none';
     $('nextRow').style.display = 'none';
@@ -2836,7 +3188,7 @@ function updateNavCard() {
   $('navMeta').dataset.full = metaFull;
   $('navMeta').textContent = navExpanded ? metaFull : metaCompact;
   const li = state.legInfo.find(l => l.stop === cur);
-  $('navEta').textContent = li ? fmtEta(li.cumDur) : '';
+  $('navEta').textContent = li ? etaLabel(cur) : '';
   if (!lastPos) $('navDist').firstChild.textContent = '—';
   const pendList = state.stops.filter(s => s.status === 'pending');
   const fmtN = n => `${n.street} ${n.huisnr}${n.toevoeging ? ' ' + n.toevoeging.replace(/^-/, '') : ''} (nr ${seqLabel(n)})`;
@@ -2900,6 +3252,7 @@ async function afterStopChange(reroute) {
     if (watchId === null) startGPS();
   }
   if (popStop && popStop.status !== 'pending') { hideArrivePop(); popStop = null; }
+  if (nogOpen) announceNextStop();
   drawStops();
   updateNavCard();
   persist();
@@ -3192,6 +3545,8 @@ function toggleSet(key, btnId) {
 function syncSettingsUI() {
   if (!state.settings.depot) state.settings.depot = { label: 'Wattstraat 3, Raalte', lat: null, lon: null };
   if (state.settings.notifyDist == null) state.settings.notifyDist = 60;
+  if (state.settings.voice == null) state.settings.voice = true;
+  if (state.settings.tilt == null) state.settings.tilt = true;
   $('depotAddr').value = state.settings.depot.label || '';
   $('radius').value = state.settings.radius; $('radVal').textContent = state.settings.radius + ' m';
   $('notifyDist').value = state.settings.notifyDist; $('notifyVal').textContent = state.settings.notifyDist + ' m';
@@ -3200,6 +3555,8 @@ function syncSettingsUI() {
   if ($('swAllHnr')) $('swAllHnr').classList.toggle('on', state.settings.allHouseNumbers !== false);
   $('swOpt').classList.toggle('on', state.settings.optimize);
   $('swSound').classList.toggle('on', state.settings.sound);
+  $('swTilt').classList.toggle('on', state.settings.tilt !== false);
+  syncVoiceUI();
   const dRide = state.rides && state.rides[state.rideIdx];
   if ($('driverDisplay')) $('driverDisplay').textContent = (dRide && (dRide.bezorger || dRide.bezorgerId)) ? (dRide.bezorger || '') + (dRide.bezorgerId ? ' (' + dRide.bezorgerId + ')' : '') : '—';
   $('swDark').classList.toggle('on', !!state.settings.darkMode);
@@ -3210,6 +3567,7 @@ function syncSettingsUI() {
 function resumeRide() {
   const saved = loadPersisted();
   if (!saved || !saved.stops) return;
+  unlockSpeech();
   state.stops = saved.stops;
   state.settings = Object.assign(state.settings, saved.settings || {});
   state.rides = [{ rit: saved.ride.rit, bezorger: saved.ride.bezorger, datum: saved.ride.datum, bezorgerId: saved.ride.bezorgerId, stops: [] }];
@@ -3217,6 +3575,7 @@ function resumeRide() {
   syncSettingsUI();
   rideStartTime = rideStartTime || Date.now(); rideCompleteShown = false;
   resetMpsWarnings();
+  announcedStop = currentStop();
   initMap();
   show('scr-nav');
   startGPS();
@@ -3341,6 +3700,7 @@ function adminExport() {
 /* ---------- INIT ---------- */
 (function init() {
   history.replaceState({ screen: 'scr-upload' }, '', '#/start');
+  loadBaseStyle();   // kaartstijl alvast binnenhalen, dan staat de kaart er meteen
   syncSettingsUI();
   initSpeedGraphScrub();
   const saved = loadPersisted();
@@ -3417,41 +3777,295 @@ function maneuverInfo(man) {
   return { icon: 'straight', text: 'Rechtdoor' };
 }
 
-/* De EERSTVOLGENDE manoeuvre, gemeten langs de route.
-   Hiervoor werd simpelweg de DICHTSTBIJZIJNDE manoeuvre gekozen — vlak na een
-   bocht was dat de bocht die je net gemaakt had, dus stond de aanwijzing
-   achter je. Nu vergelijken we de afstand langs de route (`routeProg` uit de
-   map-matching) met de afstand tot elke manoeuvre, en pakken we de eerste die
-   nog vóór je ligt. */
+/* Echte manoeuvres. OSRM geeft ook een stap bij elke naamswissel van de
+   weg ("new name", "continue" rechtdoor). Daar hoef je niets voor te doen,
+   dus die tellen niet als aanwijzing; anders zei de app om de paar honderd
+   meter "rechtdoor". */
+function isRealManeuver(man) {
+  if (!man || man.type === 'depart') return false;
+  const m = man.modifier || 'straight';
+  if (['new name', 'continue', 'use lane', 'notification', 'suppressed'].includes(man.type) && m === 'straight') return false;
+  return true;
+}
+/* Waar op de getekende lijn ligt elke manoeuvre (in meters vanaf het begin)?
+   Eén keer per route uitgerekend. Voorheen werd hiervoor de opgetelde
+   OSRM-stapafstand gebruikt, terwijl je voortgang op de lijn zelf gemeten
+   wordt; die twee lopen een paar procent uit elkaar, en dat zag je als een
+   aftelling die bij de bocht niet op nul uitkwam. */
+let manProg = null, manProgGeom = null, manProgSteps = null;
+function buildManeuverProgs() {
+  if (!buildRouteCum()) return false;
+  const steps = state.routeSteps || [];
+  if (manProgGeom === state.routeGeom && manProgSteps === steps) return true;
+  const c = state.routeGeom.coordinates;
+  const osrmTot = steps.reduce((t, s) => t + (s.distance || 0), 0) || 1;
+  manProg = new Array(steps.length);
+  let from = 0, cumO = 0;
+  for (let i = 0; i < steps.length; i++) {
+    const loc = steps[i].maneuver && steps[i].maneuver.location;
+    let prog = null;
+    if (loc) {
+      // Dichtstbijzijnde punt op de lijn ná de vorige manoeuvre (een
+      // bezorgroute kan over zichzelf terugkomen)
+      const kx = Math.cos(loc[1] * Math.PI / 180), px = loc[0] * kx, py = loc[1];
+      let bd2 = Infinity, bj = from, bp = null;
+      for (let j = from; j < c.length - 1; j++) {
+        const ax = c[j][0] * kx, ay = c[j][1], bx = c[j + 1][0] * kx, by = c[j + 1][1];
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        let t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const ex = px - (ax + dx * t), ey = py - (ay + dy * t), d2 = ex * ex + ey * ey;
+        if (d2 < bd2) { bd2 = d2; bj = j; bp = routeCum[j] + (routeCum[j + 1] - routeCum[j]) * t; }
+        if (d2 * MPD * MPD < 1) break;   // exact op de lijn: eerste treffer is de goede
+      }
+      if (bp != null && Math.sqrt(bd2) * MPD < 25) { prog = bp; from = bj; }
+    }
+    manProg[i] = prog != null ? prog : cumO / osrmTot * routeTotal;
+    cumO += steps[i].distance || 0;
+  }
+  manProgGeom = state.routeGeom; manProgSteps = steps;
+  return true;
+}
+
+/* De EERSTVOLGENDE manoeuvre, gemeten langs de route, plus de manoeuvre
+   daarna (voor "daarna linksaf" als twee bochten vlak na elkaar komen). */
 function nextManeuver() {
   const steps = state.routeSteps;
-  if (!lastPos || !steps || !steps.length) return null;
+  if (!lastPos || !steps || !steps.length || !buildManeuverProgs()) return null;
   let prog = (matchOn && routeProg != null) ? routeProg : null;
   if (prog == null) {
     const pr = projectOnRoute(lastPos.lat, lastPos.lon, null);
-    prog = pr ? pr.prog : null;
+    prog = pr && pr.dist < 60 ? pr.prog : null;
   }
   if (prog == null) return null;
-  let cum = 0;
   for (let i = 0; i < steps.length; i++) {
-    const man = steps[i].maneuver;
-    const afstandTot = cum;                 // manoeuvre ligt aan het BEGIN van de stap
-    cum += steps[i].distance || 0;
-    if (!man || man.type === 'depart') continue;
-    const d = afstandTot - prog;
-    if (d > 5) return { step: steps[i], dist: d };
+    if (!isRealManeuver(steps[i].maneuver)) continue;
+    const d = manProg[i] - prog;
+    if (d <= 3) continue;
+    let next = null;
+    for (let j = i + 1; j < steps.length; j++) {
+      if (isRealManeuver(steps[j].maneuver)) { next = { step: steps[j], dist: manProg[j] - prog, idx: j }; break; }
+    }
+    return { step: steps[i], dist: d, idx: i, prog: manProg[i], next };
   }
   return null;
 }
 
+/* Aan welke kant van de weg ligt het adres? OSRM zegt het zelf bij de
+   aankomst (modifier left/right). Anders rekenen we het uit: het laatste
+   stuk route tegenover de plek van het adres. */
+function arrivalSide() {
+  const cur = currentStop();
+  if (!cur || cur.isDepot || routeGeomStop !== cur || routeIsStraight || !state.routeGeom) return null;
+  const steps = state.routeSteps, last = steps && steps[steps.length - 1];
+  const mod = last && last.maneuver && last.maneuver.type === 'arrive' ? (last.maneuver.modifier || '') : '';
+  if (mod.includes('left')) return 'links';
+  if (mod.includes('right')) return 'rechts';
+  const c = state.routeGeom.coordinates;
+  if (c.length < 2) return null;
+  const a = c[c.length - 2], b = c[c.length - 1], kx = Math.cos(b[1] * Math.PI / 180);
+  const hx = (b[0] - a[0]) * kx, hy = b[1] - a[1], px = (cur.lon - b[0]) * kx, py = cur.lat - b[1];
+  if (Math.hypot(px, py) * MPD < 4) return null;
+  return hx * py - hy * px > 0 ? 'links' : 'rechts';
+}
+
+/* Resterende afstand en rijtijd langs de weg (zolang je de route volgt) */
+function routeRemaining(cur) {
+  if (routeGeomStop !== cur || routeIsStraight || !matchOn || routeProg == null || !routeCum || routeCumGeom !== state.routeGeom) return null;
+  const c = state.routeGeom.coordinates, e = c[c.length - 1];
+  return Math.max(0, routeTotal - routeProg) + hav({ lat: e[1], lon: e[0] }, cur);
+}
+function etaLabel(cur) {
+  let sec = null;
+  if (routeGeomStop === cur && !routeIsStraight && routeLegDur > 0 && matchOn && routeProg != null && routeTotal > 0)
+    sec = routeLegDur * Math.max(0, routeTotal - routeProg) / routeTotal;
+  else {
+    const li = state.legInfo.find(l => l.stop === cur);
+    if (li) sec = li.cumDur;
+  }
+  return sec == null ? '' : fmtEta(Math.max(60, sec));
+}
+function fmtStopDist(d) {
+  if (d >= 950) return nl(d / 1000) + ' km';
+  if (d >= 200) return (Math.round(d / 10) * 10) + ' m';
+  return Math.round(d) + ' m';
+}
+
+// Rijstrookpijl: welke richting van een strook tonen we?
+function laneIconKey(lane, mod) {
+  const inds = (lane.indications && lane.indications.length) ? lane.indications : ['straight'];
+  let pick = inds[0];
+  if (lane.valid && mod) {
+    const side = mod.includes('left') ? 'left' : mod.includes('right') ? 'right' : 'straight';
+    pick = inds.find(i => i === mod) || inds.find(i => i.includes(side)) || inds.find(i => i === 'straight' && side === 'straight') || pick;
+  }
+  if (pick === 'uturn') return 'uturn';
+  if (pick === 'slight left') return 'slightLeft';
+  if (pick === 'slight right') return 'slightRight';
+  if (pick.includes('left')) return 'left';
+  if (pick.includes('right')) return 'right';
+  return 'straight';
+}
+
 function updateTurnRow() {
   const nm = nextManeuver();
-  if (!nm || nm.dist > 3000) { $('turnRow').style.display = 'none'; return; }
-  const info = maneuverInfo(nm.step.maneuver);
-  const naam = nm.step.name || '';
+  lastNM = nm;
+  const row = $('turnRow');
+  const wasShown = row.style.display === 'flex';
+  if (!nm || nm.dist > 3000) {
+    row.style.display = 'none';
+    drawManeuverArrow(null);
+    if (wasShown) repositionNavWarnings();
+    return;
+  }
+  const man = nm.step.maneuver;
+  let info = maneuverInfo(man), naam = nm.step.name || '';
+  if (man.type === 'arrive') {
+    const side = arrivalSide();
+    info = { icon: side === 'links' ? 'left' : side === 'rechts' ? 'right' : 'flag',
+      text: side ? `Adres aan de ${side === 'links' ? 'linker' : 'rechter'}kant` : 'Je bent er' };
+    naam = '';
+  }
   $('turnArrow').innerHTML = turnIcon(info.icon);
-  $('turnText').textContent = `${fmtTurnDist(nm.dist)} · ${info.text}${naam ? ' · ' + naam : ''}`;
-  $('turnRow').style.display = 'flex';
+  $('turnDist').textContent = fmtTurnDist(nm.dist);
+  $('turnText').textContent = info.text + (naam ? ' · ' + naam : '');
+  // Twee manoeuvres vlak na elkaar: de tweede alvast laten zien
+  const then = $('turnThen');
+  if (nm.next && nm.next.dist - nm.dist < 120 && nm.dist < 600) {
+    const ni = nm.next.step.maneuver.type === 'arrive' ? { icon: 'flag' } : maneuverInfo(nm.next.step.maneuver);
+    then.innerHTML = 'Daarna ' + turnIcon(ni.icon);
+    then.style.display = 'flex';
+  } else then.style.display = 'none';
+  // Rijstroken: alleen als niet elke strook goed is (anders zegt het niets)
+  const lanesEl = $('turnLanes');
+  const inter = nm.step.intersections && nm.step.intersections[0];
+  const lanes = inter && inter.lanes;
+  if (lanes && lanes.length >= 2 && nm.dist < 800 && lanes.some(l => !l.valid) && lanes.some(l => l.valid)) {
+    lanesEl.innerHTML = lanes.map(l => `<span class="lane${l.valid ? ' ok' : ''}">${turnIcon(laneIconKey(l, man.modifier || ''))}</span>`).join('');
+    lanesEl.style.display = 'flex';
+  } else lanesEl.style.display = 'none';
+  row.style.display = 'flex';
+  if (!wasShown) repositionNavWarnings();
+  drawManeuverArrow(nm);
+}
+// De meldingsbalken hangen onder de navigatiebalk; die verandert van hoogte
+// als de afslagregel verschijnt of verdwijnt.
+function repositionNavWarnings() {
+  const h = $('navTop').offsetHeight + 'px';
+  if ($('pkgWarn').style.display !== 'none') $('pkgWarn').style.top = h;
+  if ($('accWarn').style.display !== 'none') $('accWarn').style.top = h;
+}
+
+/* ---------- GESPROKEN AANWIJZINGEN (build 55) ----------
+   Ingebouwde spraak van de telefoon (Web Speech, Nederlandse stem), geen
+   externe dienst. Per bocht twee momenten: een vooraankondiging ("Over 150
+   meter rechtsaf, Kerkstraat") en het moment zelf ("Rechtsaf"), afgestemd op
+   je snelheid. Bij het naderen van een adres: straat, huisnummer, kant van de
+   weg en het pakketnummer. Uit te zetten met de luidsprekerknop op de kaart
+   of in de instellingen. */
+let nlVoiceCache = null, speechUnlocked = false;
+function nlVoice() {
+  if (nlVoiceCache || !('speechSynthesis' in window)) return nlVoiceCache;
+  const vs = speechSynthesis.getVoices() || [];
+  nlVoiceCache = vs.find(v => /^nl[-_]NL/i.test(v.lang)) || vs.find(v => /^nl/i.test(v.lang)) || null;
+  return nlVoiceCache;
+}
+if ('speechSynthesis' in window) {
+  try { speechSynthesis.addEventListener('voiceschanged', () => { nlVoiceCache = null; nlVoice(); }); } catch (e) {}
+}
+function speak(text, urgent) {
+  if (state.settings.voice === false || !text || !('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'nl-NL'; u.rate = 1.05;
+    const v = nlVoice(); if (v) u.voice = v;
+    if (urgent) speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+// iOS laat spraak pas toe na een tik van de gebruiker: bij "Start rit",
+// "Hervatten" en de luidsprekerknop één stil zinnetje uitspreken.
+function unlockSpeech() {
+  if (speechUnlocked || !('speechSynthesis' in window)) return;
+  speechUnlocked = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'nl-NL'; speechSynthesis.speak(u); } catch (e) {}
+}
+const RANGTELWOORD = ['eerste', 'tweede', 'derde', 'vierde', 'vijfde', 'zesde', 'zevende', 'achtste'];
+function sayManeuver(man) {
+  const t = (man.type || '').toLowerCase();
+  if ((t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') && man.exit)
+    return `neem op de rotonde de ${RANGTELWOORD[man.exit - 1] || man.exit + 'e'} afslag`;
+  return maneuverInfo(man).text.toLowerCase();
+}
+function spokenDist(d) {
+  if (d >= 950) return nl(d / 1000) + ' kilometer';
+  return (d < 200 ? Math.max(50, Math.round(d / 50) * 50) : Math.round(d / 100) * 100) + ' meter';
+}
+const spokenKeys = new Set();
+let spokenForStop = null;
+function voiceTick() {
+  if (state.settings.voice === false) return;
+  const cur = currentStop();
+  if (cur !== spokenForStop) { spokenForStop = cur; spokenKeys.clear(); }
+  const nm = lastNM;
+  if (!nm || nm.step.maneuver.type === 'arrive' || routeIsStraight) return;
+  const man = nm.step.maneuver;
+  // Sleutel op de plek van de bocht: na een nieuwe route (zelfde bocht)
+  // wordt hij niet nog een keer aangekondigd
+  const loc = man.location || [0, 0];
+  const key = loc[0].toFixed(4) + ',' + loc[1].toFixed(4) + ',' + man.type + ',' + (man.modifier || '');
+  const v = Math.max(spdEma || 0, 3);
+  const nuAfst = Math.max(25, v * 3.5) + v;   // + één fix-periode
+  const voorAfst = Math.max(150, v * 12);
+  const naam = nm.step.name ? ', ' + nm.step.name : '';
+  if (nm.dist <= nuAfst) {
+    if (spokenKeys.has(key + ':nu')) return;
+    spokenKeys.add(key + ':nu'); spokenKeys.add(key + ':voor');
+    let zin = sayManeuver(man);
+    if (nm.next && nm.next.dist - nm.dist < 80) {
+      const nmt = nm.next.step.maneuver;
+      zin += nmt.type === 'arrive' ? ', daarna ben je er' : ', daarna ' + sayManeuver(nmt);
+    }
+    speak(zin.charAt(0).toUpperCase() + zin.slice(1), true);
+  } else if (nm.dist <= voorAfst && nm.dist > nuAfst + v * 3 && nm.dist >= 60) {
+    if (spokenKeys.has(key + ':voor')) return;
+    spokenKeys.add(key + ':voor');
+    speak(`Over ${spokenDist(nm.dist)} ${sayManeuver(man)}${naam}`);
+  }
+}
+function spokenAddress(s) {
+  return `${s.street} ${s.huisnr}${s.toevoeging ? ' ' + s.toevoeging.replace(/^-/, '') : ''}`;
+}
+function announceArrival(s) {
+  if (state.settings.voice === false || !s || s.isDepot) return;
+  const side = arrivalSide();
+  const pk = s.seqs ? 'Pakketten ' + s.seqs.join(' en ') : (typeof s.seq === 'number' ? 'Pakket ' + s.seq : '');
+  speak(`${spokenAddress(s)}${side ? ', aan de ' + (side === 'links' ? 'linker' : 'rechter') + 'kant' : ''}.${pk ? ' ' + pk + '.' : ''}`, true);
+}
+let announcedStop = null;
+function announceNextStop() {
+  const nc = currentStop();
+  if (!nc || nc === announcedStop) return;   // alleen als de stop echt gewisseld is
+  announcedStop = nc;
+  if (state.settings.voice === false) return;
+  speak(nc.isDepot ? 'Terug naar het depot' : 'Volgende stop: ' + spokenAddress(nc));
+}
+function voiceIconSvg(on) {
+  return on
+    ? '<svg class="lic" viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></svg>'
+    : '<svg class="lic" viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>';
+}
+function syncVoiceUI() {
+  const on = state.settings.voice !== false;
+  if ($('fabVoice')) { $('fabVoice').innerHTML = voiceIconSvg(on); $('fabVoice').classList.toggle('off', !on); $('fabVoice').setAttribute('aria-label', on ? 'Spraak uitzetten' : 'Spraak aanzetten'); }
+  if ($('swVoice')) $('swVoice').classList.toggle('on', on);
+}
+function toggleVoice() {
+  state.settings.voice = state.settings.voice === false;
+  if (state.settings.voice) { unlockSpeech(); speak('Spraak aan'); }
+  else if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+  syncVoiceUI();
+  persist(); saveDriverProfileSoon();
 }
 
 /* ---------- ADRESNOTITIES ---------- */
@@ -3567,6 +4181,7 @@ function applyDark(on) {
   document.body.classList.toggle('dark', on);
   state.settings.darkMode = on;
   $('swDark').classList.toggle('on', on);
+  applyMapStyle();
 }
 function toggleDark() { applyDark(!state.settings.darkMode); persist(); saveDriverProfile(); }
 
@@ -3599,7 +4214,7 @@ function saveProfileAndConfirm() {
    niet pas als je op "Instellingen opslaan" drukt. Zo staat bij de volgende
    rit (of na een herstart) alles precies zoals je het achterliet, inclusief
    de zoom-stand waarop je eindigde. */
-const PROFILE_FIELDS = ['notifyDist', 'radius', 'darkMode', 'autoAdvance', 'optimize', 'autoZoom', 'allHouseNumbers', 'sound', 'preferredZoom', 'depot'];
+const PROFILE_FIELDS = ['notifyDist', 'radius', 'darkMode', 'autoAdvance', 'optimize', 'autoZoom', 'allHouseNumbers', 'sound', 'preferredZoom', 'depot', 'voice', 'tilt'];
 let profileSaveT = null;
 function saveDriverProfile() {
   const ride = state.rides && state.rides[state.rideIdx];

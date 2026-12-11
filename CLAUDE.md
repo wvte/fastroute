@@ -65,20 +65,39 @@ tik `index.html`, het potlood, wijzig, commit. Vercel zet het live.
 
 ## Techniek
 
-- MapLibre GL JS 4.7.1 met OpenFreeMap-tiles, geen API-sleutel nodig
-- OSRM voor routes en afslag-voor-afslag aanwijzingen
+- MapLibre GL JS 4.7.1 met OpenFreeMap-tiles, geen API-sleutel nodig. Stijl
+  "Liberty" (3D-gebouwen), zelf opgehaald en aangepast (`mapStyle()`); in
+  donkere modus omgekleurd tot nachtkaart (`darkLayer()`)
+- OSRM voor routes en afslag-voor-afslag aanwijzingen, twee servers: de
+  OSRM-demo en FOSSGIS (`routing.openstreetmap.de/routed-car`), zie `osrmGet`
+- Gesproken aanwijzingen via de ingebouwde spraak van de telefoon (Web Speech)
 - PDOK voor Nederlandse adressen, Nominatim als terugval
 - PDF.js leest de laadlijst
 - Overpass voor de snelheidslimiet
 
 ### Dingen die je moet weten voor je iets wijzigt
 
-- **OSRM is de gratis gedeelde demoserver.** Die knijpt je af bij te zware of
-  te veel verzoeken. Daarom: route in stukken van 25 punten
-  (`osrmRouteChunked`), een timeout op elke externe aanroep (`fetchT`),
-  busy-vlaggen tegen opstapelende aanroepen (`rebuildBusy`, `navLineBusy`) en
-  een oplopende wachttijd na mislukkingen (`navBackoffUntil`). Haal daar niets
-  weg zonder vervanging.
+- **OSRM draait op gratis gedeelde servers.** Die knijpen je af bij te zware of
+  te veel verzoeken (FOSSGIS: max. 1 per seconde). Daarom: route in stukken
+  van 25 punten (`osrmRouteChunked`), een timeout op elke externe aanroep
+  (`fetchT`), busy-vlaggen tegen opstapelende aanroepen (`rebuildBusy`,
+  `navLineBusy`), een oplopende wachttijd na mislukkingen (`navBackoffUntil`)
+  en uitwijken naar de tweede server (`osrmGet`). Haal daar niets weg zonder
+  vervanging.
+- **De navigatieroute wordt niet meer elke 30 m opgehaald** (tot build 54 wel,
+  dat was het meeste verkeer en de reden voor het afknijpen). Nu alleen bij
+  een andere stop, als je echt van de route af rijdt (`offRouteSince`, gezet in
+  `smoothMarker`) of als er alleen een noodlijn staat. De route naar de
+  volgende stop wordt al opgehaald als je de huidige nadert
+  (`maybePrefetchNextLeg`), zodat hij er na "Klaar" meteen staat.
+- **De GPS-positie komt uit een filter op positie én snelheid** (`gfUpdate`,
+  `gfPredictXY`), doorgerekend naar NU. Het oude filter kende geen snelheid en
+  liep daardoor ruim 2 s achter; samen met `maximumAge: 5000` en de
+  interpolatie gaf dat de ~5 s vertraging. Zet `maximumAge` niet terug en voeg
+  geen gemiddelden toe op positie of snelheid zonder te meten (zie testen).
+- **MapLibre gooit bij elke stijlwissel alle eigen lagen weg** (donkere modus
+  wisselt de kaartstijl). Eigen lagen en bronnen horen daarom in
+  `ensureNavLayers()`, die op elke `style.load` draait.
 - **Een busy-guard mag een aanroep nooit laten verdwijnen.** Onthoud hem
   (`navLineAgain`) of laat de trigger intact. Zie build 47.
 - **Afvinken doet geen netwerkaanroep.** `trimRouteInfo()` rekent het restant
@@ -97,6 +116,19 @@ tik `index.html`, het potlood, wijzig, commit. Vercel zet het live.
 
 ### Testen zonder telefoon
 
+**Rijsimulatie (build 55).** Een Playwright-script met echte MapLibre uit npm
+(`maplibre-gl@4.7.1`), nep-tiles, een nep-OSRM die een synthetisch wegennet
+beantwoordt, en een nep-`navigator.geolocation` die een bus laat rijden (1 fix
+per seconde, 350 ms vertraging, GPS-ruis, Doppler-snelheid en koers). Per frame
+vergelijk je `gpsMarker.getLngLat()` met de echte positie. Uitkomst build 54:
+gemiddeld 2,3 s (31 m) achter bij 50 km/u en 21 routeverzoeken in 2 minuten.
+Build 55: 0,0 s (1 tot 2 m) en 3 verzoeken. Let op: een gewone screenshot van
+headless Chrome laat de kaart-canvas vaak half of leeg zien terwijl hij wel goed
+tekent; maak voor een screenshot `map.redraw()` en daarna
+`map.getCanvas().toDataURL()`.
+
+**Laadlijst.**
+
 Er draait geen browser in de meeste sandboxes, maar Chrome plus Playwright
 werkt wel, en pdf.js kun je lokaal uit npm halen (`pdfjs-dist@3.11.174`) in
 plaats van van de CDN. Vervang de maplibre-scripttag door een stub, laad
@@ -108,7 +140,10 @@ pakketten, geen runtime-fouten, exact dezelfde uitkomst als build 52.
 
 - Rustige neutrale vlakken. De kleur zit in de inhoud, niet in de chrome.
 - **DHL rood** is de primaire actie en verder niets. **DHL geel** betekent één
-  ding: hier sta je nu. Groen betekent afgerond.
+  ding: hier sta je nu. Groen betekent afgerond. **Blauw** is de route op de
+  kaart (sinds build 55), zoals op elke navigatiekaart.
+- De eerstvolgende afslag staat bovenaan de navigatiebalk en is het grootst;
+  het adres staat eronder.
 - De kop is op elk scherm hetzelfde donkere paneel, net als de navigatiebalk.
   Daardoor klopt de witte iOS-statusbalk overal.
 - Cijfers in mono met vaste breedte, zodat een aftellende afstand niet trilt.
