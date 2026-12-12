@@ -107,6 +107,12 @@ tik `index.html`, het potlood, wijzig, commit. Vercel zet het live.
   een gedebouncede schrijfactie. Vijf workers parallel die elk de hele
   localStorage lazen en terugschreven overschreven elkaar. `adminClearCache()`
   moet `_geocache = null` zetten.
+- **Adressen exact opzoeken** (`pdokAddress`, `pickAddressDoc`, build 56). Neem
+  bij PDOK nooit zomaar het eerste resultaat: bij "postcode 1" scoort 1a vaak
+  hoger. Er wordt gefilterd op postcode en huisnummer en de variant gekozen
+  waarvan huisletter plus toevoeging klopt. Verander je hoe er gezocht wordt,
+  verhoog dan de versie van `GEOCACHE_KEY`, anders blijven oude foute punten
+  in de cache staan.
 - **Tijdens een pinch worden de kaartmarkers verborgen** (`.map-pinch`). Bij
   100 stops staan er 200+ DOM-elementen op de kaart en MapLibre schrijft daar
   elk frame een transform naar.

@@ -1,5 +1,8 @@
 <!DOCTYPE html>
-<!-- Build 55: navigatie vernieuwd. De positie liep ongeveer vijf seconden achter: GPS-fixes mochten
+<!-- Build 56: adressen exact opzoeken. PDOK gaf bij "postcode 1" vaak 1a of 1-2 terug, omdat de
+     app het eerste zoekresultaat nam. Nu filteren op postcode en huisnummer en de variant kiezen waarvan
+     huisletter en toevoeging precies kloppen met de laadlijst. Geocode-cache vernieuwd (v2).
+     Build 55: navigatie vernieuwd. De positie liep ongeveer vijf seconden achter: GPS-fixes mochten
      5 s oud zijn, het oude filter kende geen snelheid en liep daardoor zelf ruim 2 s achter, en de pijl
      gleed daarna nog een fix-periode na. Nu een filter op positie en snelheid dat de Doppler-snelheid van
      de chip gebruikt en de positie doorrekent naar nu. Verder: route alleen opnieuw ophalen als je echt
@@ -596,7 +599,7 @@ input.txt:focus,select.txt:focus{outline:none;border-color:var(--brand);}
       <div id="endRideRow" style="padding:0 4px 16px">
         <button class="btn red" onclick="endRide()"><svg class="lic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Rit beëindigen</button>
       </div>
-      <div class="appmeta">RouteFast build 55<br>Kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
+      <div class="appmeta">RouteFast build 56<br>Kaart © OpenStreetMap · routing OSRM · geocoding PDOK</div>
     </div>
   </div>
 </div>
@@ -715,7 +718,10 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs
 
 const $ = id => document.getElementById(id);
 const LS = 'routefast_v1';
-const GEOCACHE_KEY = 'routefast_geocache';
+// v2 sinds build 56: de oude cache bevatte adressen waarbij PDOK 1a gaf
+// voor 1. Met een nieuwe sleutel wordt alles één keer exact opnieuw opgezocht.
+const GEOCACHE_KEY = 'routefast_geocache_v2';
+try { localStorage.removeItem('routefast_geocache'); } catch (e) {}
 
 const NOTES_KEY = 'routefast_notes_v1';
 const DWELL_KEY = 'routefast_dwell_v1';
@@ -998,41 +1004,81 @@ function flushGeocache() {
   try { localStorage.setItem(GEOCACHE_KEY, JSON.stringify(_geocache || {})); } catch (e) {}
 }
 
+/* Exact adres kiezen. PDOK's vrije zoekopdracht met rows=1 geeft het
+   document met de hoogste score, en dat is bij "8017 KZ 1" lang niet altijd
+   nummer 1: 1a of 1-2 scoort net zo goed of beter. Daardoor stonden stops op
+   het verkeerde huis (de Kupe 1 op de kaart bij 1a). Nu filteren we op
+   postcode en huisnummer, halen alle varianten op en kiezen de variant
+   waarvan huisletter plus toevoeging exact gelijk is aan wat op de laadlijst
+   staat. Zonder toevoeging op de lijst kiezen we het kale nummer. */
+const PDOK_FREE = 'https://api.pdok.nl/bzk/locatieserver/search/v3_1/free';
+const PDOK_FL = 'id,weergavenaam,centroide_ll,postcode,huisnummer,huisletter,huisnummertoevoeging,straatnaam,woonplaatsnaam';
+function normSuffix(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function pdokPoint(d) {
+  const m = d && d.centroide_ll && d.centroide_ll.match(/POINT\(([\d.]+) ([\d.]+)\)/);
+  return m ? { lat: +m[2], lon: +m[1] } : null;
+}
+function pickAddressDoc(docs, huisnr, toev) {
+  const nr = parseInt(huisnr, 10);
+  const same = (docs || []).filter(d => parseInt(d.huisnummer, 10) === nr && pdokPoint(d));
+  if (!same.length) return null;
+  const want = normSuffix(toev);
+  const suf = d => normSuffix((d.huisletter || '') + (d.huisnummertoevoeging || ''));
+  let d = same.find(x => suf(x) === want);
+  if (d) return { doc: d, exact: true };
+  if (want) {
+    // Op de lijst staat soms alleen de letter of alleen de toevoeging.
+    d = same.find(x => normSuffix(x.huisletter) === want || normSuffix(x.huisnummertoevoeging) === want);
+    if (d) return { doc: d, exact: true };
+    d = same.find(x => suf(x) && (want.startsWith(suf(x)) || suf(x).startsWith(want)));
+    if (d) return { doc: d, exact: false };
+  }
+  // Geen exacte variant: liever het kale nummer dan een willekeurige letter.
+  return { doc: same.find(x => !suf(x)) || same[0], exact: false };
+}
+async function pdokAddress(postcode, huisnr, toev) {
+  const pc = String(postcode || '').toUpperCase().replace(/\s/g, '');
+  const nr = parseInt(huisnr, 10);
+  if (!/^\d{4}[A-Z]{2}$/.test(pc) || !nr) return null;
+  const q = encodeURIComponent(`${pc} ${nr}`);
+  const urls = [
+    `${PDOK_FREE}?q=${q}&fq=type:adres&fq=postcode:${pc}&fq=huisnummer:${nr}&rows=50&fl=${PDOK_FL}`,
+    // Terugval als PDOK de filters ooit weigert: zelfde zoekvraag, breder.
+    `${PDOK_FREE}?q=${q}&fq=type:adres&rows=50&fl=${PDOK_FL}`
+  ];
+  for (const url of urls) {
+    try {
+      const r = await fetchT(url);
+      if (!r.ok) continue;
+      const j = await r.json();
+      const docs = ((j.response || {}).docs || []).filter(d => !d.postcode || d.postcode.replace(/\s/g, '').toUpperCase() === pc);
+      const pick = pickAddressDoc(docs, nr, toev);
+      if (pick) return { ...pdokPoint(pick.doc), doc: pick.doc, exact: pick.exact };
+    } catch (e) {}
+  }
+  return null;
+}
+
 async function geocodeOne(stop) {
   const key = stop.postcode + '|' + stop.huisnr + (stop.toevoeging ? '|' + stop.toevoeging : '');
   const cache = geocache();
   if (cache[key]) return cache[key];
-  // 1) PDOK Locatieserver (gratis, NL overheid, zeer nauwkeurig)
+  // 1) PDOK Locatieserver: exact huisnummer, huisletter en toevoeging
+  const p = await pdokAddress(stop.postcode, stop.huisnr, stop.toevoeging);
+  if (p) { const res = { lat: p.lat, lon: p.lon, src: 'pdok' }; cache[key] = res; saveGeocache(); return res; }
+  // 1b) Vrije zoekopdracht, voor een postcode die net niet klopt
   try {
     const q = encodeURIComponent(`${stop.postcode} ${stop.huisnr}${stop.toevoeging ? ' ' + stop.toevoeging.replace(/^-/, '') : ''}`);
-    const r = await fetchT(`https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=${q}&fq=type:adres&rows=1`);
+    const r = await fetchT(`${PDOK_FREE}?q=${q}&fq=type:adres&rows=1`);
     if (r.ok) {
       const j = await r.json();
-      const d = j.response && j.response.docs && j.response.docs[0];
-      if (d && d.centroide_ll) {
-        const m = d.centroide_ll.match(/POINT\(([\d.]+) ([\d.]+)\)/);
-        if (m) { const res = { lat: +m[2], lon: +m[1], src: 'pdok' }; cache[key] = res; saveGeocache(); return res; }
-      }
+      const pt = pdokPoint(j.response && j.response.docs && j.response.docs[0]);
+      if (pt) { const res = { lat: pt.lat, lon: pt.lon, src: 'pdok' }; cache[key] = res; saveGeocache(); return res; }
     }
   } catch (e) {}
-  // 1b) PDOK zonder toevoeging
-  if (stop.toevoeging) {
-    try {
-      const q = encodeURIComponent(`${stop.postcode} ${stop.huisnr}`);
-      const r = await fetchT(`https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=${q}&fq=type:adres&rows=1`);
-      if (r.ok) {
-        const j = await r.json();
-        const d = j.response && j.response.docs && j.response.docs[0];
-        if (d && d.centroide_ll) {
-          const m = d.centroide_ll.match(/POINT\(([\d.]+) ([\d.]+)\)/);
-          if (m) { const res = { lat: +m[2], lon: +m[1], src: 'pdok' }; cache[key] = res; saveGeocache(); return res; }
-        }
-      }
-    } catch (e) {}
-  }
   // 2) Nominatim fallback
   try {
-    const q = encodeURIComponent(`${stop.huisnr}, ${stop.street}, ${stop.city}, Netherlands`);
+    const q = encodeURIComponent(`${stop.huisnr}${stop.toevoeging ? stop.toevoeging : ''}, ${stop.street}, ${stop.city}, Netherlands`);
     const r = await fetchT(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1&countrycodes=nl`);
     if (r.ok) {
       const j = await r.json();
@@ -3466,8 +3512,8 @@ async function addStop(mode) {
   if (!res) { $('addMsg').textContent = 'Adres niet gevonden. Controleer postcode en huisnummer.'; return; }
   stop.lat = res.lat; stop.lon = res.lon;
   try {
-    const r = await fetchT(`https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=${encodeURIComponent(pc + ' ' + mNr[1])}&fq=type:adres&rows=1`);
-    const d = (await r.json()).response.docs[0];
+    const p = await pdokAddress(pc, mNr[1], mNr[2] || '');
+    const d = p && p.doc;
     if (d) { stop.street = (d.straatnaam || '').toUpperCase(); stop.city = (d.woonplaatsnaam || '').toUpperCase(); }
   } catch (e) {}
   if (!stop.street) stop.street = pc;
@@ -3615,7 +3661,7 @@ function renderAdminContent() {
       try { profiles.push({ key: k, id: k.replace(PROFILE_KEY + '_', ''), ...JSON.parse(localStorage.getItem(k)) }); } catch {}
     }
   }
-  const cacheSize = (() => { try { return (localStorage.getItem('routefast_geocache') || '').length; } catch { return 0; } })();
+  const cacheSize = (() => { try { return (localStorage.getItem(GEOCACHE_KEY) || '').length; } catch { return 0; } })();
   const totalKB = (() => { try { let s=0; for(let i=0;i<localStorage.length;i++) s+=(localStorage.key(i)||'').length+(localStorage.getItem(localStorage.key(i))||'').length; return (s/1024).toFixed(1); } catch { return '?'; } })();
 
   // Sla keys op in globale array zodat onclick geen escaping nodig heeft
@@ -3683,7 +3729,7 @@ function adminClearProfiles() {
 }
 // LET OP: ook de in-geheugen cache leegmaken, anders schrijft de eerstvolgende
 // geocode de zojuist gewiste adressen gewoon weer terug naar localStorage.
-function adminClearCache() { if(!confirm('Geocode-cache wissen?'))return; try{clearTimeout(_geocacheSaveT); _geocache=null; localStorage.removeItem('routefast_geocache');}catch{} renderAdminContent(); }
+function adminClearCache() { if(!confirm('Geocode-cache wissen?'))return; try{clearTimeout(_geocacheSaveT); _geocache=null; localStorage.removeItem(GEOCACHE_KEY);}catch{} renderAdminContent(); }
 function adminClearAll() {
   if(!confirm('Alle data wissen? Dit kan niet ongedaan gemaakt worden.'))return;
   clearTimeout(_geocacheSaveT); _geocache=null;
