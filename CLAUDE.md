@@ -110,7 +110,10 @@ tik `index.html`, het potlood, wijzig, commit. Vercel zet het live.
 - **Adressen exact opzoeken** (`pdokAddress`, `pickAddressDoc`, build 56). Neem
   bij PDOK nooit zomaar het eerste resultaat: bij "postcode 1" scoort 1a vaak
   hoger. Er wordt gefilterd op postcode en huisnummer en de variant gekozen
-  waarvan huisletter plus toevoeging klopt. Verander je hoe er gezocht wordt,
+  waarvan huisletter plus toevoeging klopt. Past de straat niet bij de
+  postcode, dan zoekt `pdokByStreet` op straat, nummer en plaats. Een vrije
+  zoekopdracht met `rows=1` als laatste redmiddel is bewust weg: die gaf een
+  ander huisnummer (Boerlestraat 1 werd 8). Verander je hoe er gezocht wordt,
   verhoog dan de versie van `GEOCACHE_KEY`, anders blijven oude foute punten
   in de cache staan.
 - **Tijdens een pinch worden de kaartmarkers verborgen** (`.map-pinch`). Bij

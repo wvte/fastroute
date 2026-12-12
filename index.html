@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!-- Build 56: adressen exact opzoeken. PDOK gaf bij "postcode 1" vaak 1a of 1-2 terug, omdat de
      app het eerste zoekresultaat nam. Nu filteren op postcode en huisnummer en de variant kiezen waarvan
-     huisletter en toevoeging precies kloppen met de laadlijst. Geocode-cache vernieuwd (v2).
+     huisletter en toevoeging precies kloppen met de laadlijst. Ook nummer 1 dat op 8 uitkwam
+     (Boerlestraat Wijhe, zelfde postcode) is daarmee weg. Past de straat niet bij de postcode, dan
+     zoekt hij op straat, nummer en plaats. Geen exact huisnummer te vinden: liever "niet gevonden"
+     dan een gok op een ander huis. Geocode-cache vernieuwd (v2).
      Build 55: navigatie vernieuwd. De positie liep ongeveer vijf seconden achter: GPS-fixes mochten
      5 s oud zijn, het oude filter kende geen snelheid en liep daardoor zelf ruim 2 s achter, en de pijl
      gleed daarna nog een fix-periode na. Nu een filter op positie en snelheid dat de Doppler-snelheid van
@@ -1036,7 +1039,7 @@ function pickAddressDoc(docs, huisnr, toev) {
   // Geen exacte variant: liever het kale nummer dan een willekeurige letter.
   return { doc: same.find(x => !suf(x)) || same[0], exact: false };
 }
-async function pdokAddress(postcode, huisnr, toev) {
+async function pdokAddress(postcode, huisnr, toev, street) {
   const pc = String(postcode || '').toUpperCase().replace(/\s/g, '');
   const nr = parseInt(huisnr, 10);
   if (!/^\d{4}[A-Z]{2}$/.test(pc) || !nr) return null;
@@ -1052,6 +1055,43 @@ async function pdokAddress(postcode, huisnr, toev) {
       if (!r.ok) continue;
       const j = await r.json();
       const docs = ((j.response || {}).docs || []).filter(d => !d.postcode || d.postcode.replace(/\s/g, '').toUpperCase() === pc);
+      // Klopt de straat ook? Zo niet, dan hoort de postcode op de lijst
+      // misschien bij een ander adres en zoekt geocodeOne verder op straat.
+      const inStreet = street ? docs.filter(d => streetMatches(d.straatnaam, street)) : [];
+      const pick = pickAddressDoc(inStreet.length ? inStreet : docs, nr, toev);
+      if (pick) return { ...pdokPoint(pick.doc), doc: pick.doc, exact: pick.exact, streetOk: !street || streetMatches(pick.doc.straatnaam, street) };
+    } catch (e) {}
+  }
+  return null;
+}
+
+// Terugval als de postcode op de laadlijst niet bij het huisnummer past
+// (komt voor in buitengebieden): zoek op straat, nummer en plaats, en houd
+// alleen adressen met precies dat huisnummer in die straat over.
+function normStreet(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function streetMatches(docStreet, listStreet) {
+  const a = normStreet(docStreet), b = normStreet(listStreet);
+  if (!a || !b) return false;
+  // DHL kort straatnamen soms af ("PR HENDRIKSTR"), dus geen exacte eis.
+  if (a === b || a.startsWith(b) || b.startsWith(a)) return true;
+  return String(listStreet).toLowerCase().split(/[^a-z0-9]+/).some(w => w.length >= 5 && a.includes(w));
+}
+async function pdokByStreet(street, city, huisnr, toev) {
+  const nr = parseInt(huisnr, 10);
+  if (!street || !nr) return null;
+  const q = encodeURIComponent(`${street} ${nr} ${city || ''}`.trim());
+  const urls = [
+    `${PDOK_FREE}?q=${q}&fq=type:adres&fq=huisnummer:${nr}&rows=50&fl=${PDOK_FL}`,
+    `${PDOK_FREE}?q=${q}&fq=type:adres&rows=50&fl=${PDOK_FL}`
+  ];
+  for (const url of urls) {
+    try {
+      const r = await fetchT(url);
+      if (!r.ok) continue;
+      const j = await r.json();
+      const cityN = normStreet(city);
+      const docs = ((j.response || {}).docs || []).filter(d => streetMatches(d.straatnaam, street) &&
+        (!cityN || !d.woonplaatsnaam || normStreet(d.woonplaatsnaam) === cityN));
       const pick = pickAddressDoc(docs, nr, toev);
       if (pick) return { ...pdokPoint(pick.doc), doc: pick.doc, exact: pick.exact };
     } catch (e) {}
@@ -1064,18 +1104,11 @@ async function geocodeOne(stop) {
   const cache = geocache();
   if (cache[key]) return cache[key];
   // 1) PDOK Locatieserver: exact huisnummer, huisletter en toevoeging
-  const p = await pdokAddress(stop.postcode, stop.huisnr, stop.toevoeging);
+  //    Past de straat niet bij de postcode, dan eerst op straat en plaats
+  //    zoeken; lukt dat niet, dan vertrouwen we de postcode.
+  let p = await pdokAddress(stop.postcode, stop.huisnr, stop.toevoeging, stop.street);
+  if (!p || !p.streetOk) p = (await pdokByStreet(stop.street, stop.city, stop.huisnr, stop.toevoeging)) || p;
   if (p) { const res = { lat: p.lat, lon: p.lon, src: 'pdok' }; cache[key] = res; saveGeocache(); return res; }
-  // 1b) Vrije zoekopdracht, voor een postcode die net niet klopt
-  try {
-    const q = encodeURIComponent(`${stop.postcode} ${stop.huisnr}${stop.toevoeging ? ' ' + stop.toevoeging.replace(/^-/, '') : ''}`);
-    const r = await fetchT(`${PDOK_FREE}?q=${q}&fq=type:adres&rows=1`);
-    if (r.ok) {
-      const j = await r.json();
-      const pt = pdokPoint(j.response && j.response.docs && j.response.docs[0]);
-      if (pt) { const res = { lat: pt.lat, lon: pt.lon, src: 'pdok' }; cache[key] = res; saveGeocache(); return res; }
-    }
-  } catch (e) {}
   // 2) Nominatim fallback
   try {
     const q = encodeURIComponent(`${stop.huisnr}${stop.toevoeging ? stop.toevoeging : ''}, ${stop.street}, ${stop.city}, Netherlands`);
